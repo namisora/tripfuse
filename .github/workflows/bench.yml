@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  NGINX: release-1.30.9
+  NGINX_TAG: release-1.30.9
   CRS: v4.32.0
   MODSECURITY: v3.0.19
   CONNECTOR: v1.0.6
@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -qq libpcre2-dev zlib1g-dev libssl-dev libyajl-dev libxml2-dev libtool automake autoconf pkg-config python3-yaml
-          git clone -q --depth 1 -b $NGINX https://github.com/nginx/nginx /tmp/nginx
+          git clone -q --depth 1 -b $NGINX_TAG https://github.com/nginx/nginx /tmp/nginx
           git clone -q --depth 1 -b $CRS https://github.com/coreruleset/coreruleset /tmp/crs
           git clone -q --depth 1 -b $CONNECTOR https://github.com/owasp-modsecurity/ModSecurity-nginx /tmp/connector
           git clone -q --depth 1 -b $MODSECURITY --recurse-submodules --shallow-submodules https://github.com/owasp-modsecurity/ModSecurity /tmp/modsecurity
@@ -45,6 +45,6 @@ jobs:
           python3 tests/crs/run.py --engine modsecurity --nginx /tmp/ngx --crs /tmp/crs | tee /tmp/crs.log | tail -n 25 || true
       - name: Compare
         run: |
-          { echo "$(nproc) processors, $(lscpu | sed -n 's/^Model name: *//p'), nginx $NGINX, CRS $CRS, ModSecurity $MODSECURITY, connector $CONNECTOR"
+          { echo "$(nproc) processors, $(lscpu | sed -n 's/^Model name: *//p'), nginx $NGINX_TAG, CRS $CRS, ModSecurity $MODSECURITY, connector $CONNECTOR"
             echo; python3 bench/bench.py --nginx /tmp/ngx --crs /tmp/crs --rounds 5 --pin 0:2,3; } | tee result.md
           cat result.md >> $GITHUB_STEP_SUMMARY

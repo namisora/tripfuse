@@ -35,16 +35,12 @@ Everything happens in the nginx worker, without another process or network hop. 
 
 OWASP CRS 4.32.0, official regression tests: **5,478 of 5,478** pass with [our runner](tests/crs/run.py).
 
-| Request | no engine | tripfuse | ModSecurity |
-|---|---|---|---|
-| GET | 78,451/s, 0.01 ms | 2,845/s, 0.39 ms | 723/s, 1.52 ms |
-| GET, 6 parameters | 65,358/s, 0.05 ms | 2,143/s, 0.34 ms | 507/s, 2.00 ms |
-| POST JSON, 2.4 kB | 69,865/s, 0.05 ms | 449/s, 1.80 ms | 66/s, 16.51 ms |
-| POST form, 9.3 kB | 56,135/s, 0.04 ms | 778/s, 1.08 ms | 111/s, 9.28 ms |
-| GET, SQL injection | 87,479/s, 0.05 ms | 2,200/s, 0.27 ms | 395/s, 3.04 ms |
-| Worker memory after the run, MB | 3 | 35 | 39 |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-dark.svg">
+  <img alt="Requests per second of one nginx worker with OWASP CRS. GET: tripfuse 8,353, ModSecurity 766. GET with 6 parameters: 7,125 and 520. JSON of 2.4 kB: 1,595 and 68. Form of 9.3 kB: 2,184 and 111. SQL injection: 7,455 and 690." src="docs/images/bench-light.svg" width="760">
+</picture>
 
-Requests per second with 16 connections, and median latency with one connection. One nginx worker, small static file, CRS at paranoia level 1, blocking on.
+One nginx worker, 16 connections, the same CRS at paranoia level 1, blocking on, ModSecurity 3.0.19. An ordinary GET takes 0.15 ms with tripfuse and 1.32 ms with ModSecurity. Without an engine nginx answers it 68,016 times a second, so inspection is never free. Measured on a shared virtual machine: trust the proportions more than the numbers.
 
 Versions, method and limits of this comparison: [docs/benchmarks.md](docs/benchmarks.md).
 
