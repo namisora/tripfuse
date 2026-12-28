@@ -1,0 +1,50 @@
+# Compares tripfuse with ModSecurity on the same machine. Started by hand, or by a change to the benchmark.
+name: bench
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [bench/bench.py, bench/load.go, .github/workflows/bench.yml]
+permissions:
+  contents: read
+env:
+  NGINX: release-1.30.9
+  CRS: v4.32.0
+  MODSECURITY: v3.0.19
+  CONNECTOR: v1.0.6
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Fetch
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq libpcre2-dev zlib1g-dev libssl-dev libyajl-dev libxml2-dev libtool automake autoconf pkg-config python3-yaml
+          git clone -q --depth 1 -b $NGINX https://github.com/nginx/nginx /tmp/nginx
+          git clone -q --depth 1 -b $CRS https://github.com/coreruleset/coreruleset /tmp/crs
+          git clone -q --depth 1 -b $CONNECTOR https://github.com/owasp-modsecurity/ModSecurity-nginx /tmp/connector
+          git clone -q --depth 1 -b $MODSECURITY --recurse-submodules --shallow-submodules https://github.com/owasp-modsecurity/ModSecurity /tmp/modsecurity
+      - name: Build both engines
+        run: |
+          (cd engine && cargo build -q --locked --release) & engine=$!
+          (cd /tmp/modsecurity && ./build.sh && ./configure --prefix=/tmp/modsec --with-pcre2 --with-yajl --with-libxml --disable-examples) > /tmp/modsecurity.log 2>&1 || { tail -50 /tmp/modsecurity.log; exit 1; }
+          grep -A40 'ModSecurity - ' /tmp/modsecurity.log
+          wait $engine
+          make -s -C /tmp/modsecurity -j4 > /tmp/make.log 2>&1 || { tail -50 /tmp/make.log; exit 1; }
+          make -s -C /tmp/modsecurity install > /dev/null
+      - name: nginx with both modules
+        run: |
+          export MODSECURITY_INC=/tmp/modsec/include MODSECURITY_LIB=/tmp/modsec/lib
+          auto/configure --prefix=/tmp/ngx --with-compat --with-http_ssl_module --with-http_v2_module --with-http_realip_module \
+            --add-dynamic-module=$GITHUB_WORKSPACE/nginx --add-dynamic-module=/tmp/connector > /dev/null
+          make -s -j4 && make -s install
+        working-directory: /tmp/nginx
+      - name: Is this a good build of ModSecurity?
+        run: |
+          # Without YAJL or libxml2 it fails about 250 tests and looks far too fast.
+          python3 tests/crs/run.py --engine modsecurity --nginx /tmp/ngx --crs /tmp/crs | tee /tmp/crs.log | tail -n 25 || true
+      - name: Compare
+        run: |
+          { echo "$(nproc) processors, $(lscpu | sed -n 's/^Model name: *//p'), nginx $NGINX, CRS $CRS, ModSecurity $MODSECURITY, connector $CONNECTOR"
+            echo; python3 bench/bench.py --nginx /tmp/ngx --crs /tmp/crs --rounds 5 --pin 0:2,3; } | tee result.md
+          cat result.md >> $GITHUB_STEP_SUMMARY
