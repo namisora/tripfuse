@@ -19,4 +19,5 @@ fn load(prefilter: bool) -> Rc<RuleSet> {
 
 thread_local!(static RULES: (Rc<RuleSet>, Rc<RuleSet>) = (load(true), load(false)));
 
-fuzz_target!(|data: &[u8]| RULES.with(|(fast, slow)| common::same(fast, slow, data)));
+// Loading takes longer than one input may, so it happens before the first one.
+fuzz_target!(init: RULES.with(|_| ()), |data: &[u8]| { RULES.with(|(fast, slow)| common::same(fast, slow, data)) });

@@ -49,9 +49,14 @@ jobs:
       - name: Fuzz for ${{ env.MINUTES }} minutes
         run: |
           mkdir /tmp/found
-          if cargo fuzz run ${{ matrix.target }} -- -fork=4 -max_total_time=$((MINUTES * 60)) -timeout=20 -rss_limit_mb=3000 > /tmp/found/log 2>&1; then
+          # -fork starts a new process for every job. "request" loads all of CRS each time, so it keeps its processes.
+          mode=-fork=4
+          [ ${{ matrix.target }} != request ] || mode="-jobs=4 -workers=4"
+          if cargo fuzz run ${{ matrix.target }} -- $mode -max_total_time=$((MINUTES * 60)) -timeout=20 -rss_limit_mb=3000 > /tmp/found/log 2>&1; then
             grep -E '^#[0-9]+: cov' /tmp/found/log | sed -n '1p;$p'
+            find . -name 'fuzz-[0-9].log' -exec grep -hE '^#[0-9]+.(INITED|DONE)' {} +
           else
+            find . -name 'fuzz-[0-9].log' -exec cp {} /tmp/found/ \;
             cp -r fuzz/artifacts /tmp/found/ || true
             echo "::error::Stopped with a finding or an error. Details are in the encrypted artifact."
             exit 1
