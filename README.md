@@ -70,6 +70,8 @@ One nginx worker, 16 connections, the same CRS at paranoia level 1, blocking on,
 
 Versions, method and limits of this comparison: [docs/benchmarks.md](docs/benchmarks.md).
 
+Five fuzz targets ran for 5 h 15 min each, and nginx with the module for 5 h 15 min under mixed traffic, with and without reloads and with AddressSanitizer: no crash, and memory levels off. Numbers and gaps: [docs/long-runs.md](docs/long-runs.md).
+
 ## Install
 
 Needs Rust 1.85+, a C compiler, PCRE2, zlib and OpenSSL. For post-quantum key exchange OpenSSL must be 3.5 or later.

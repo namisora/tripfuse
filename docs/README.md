@@ -12,6 +12,7 @@
 | [`limits.md`](limits.md) | What does not work, or not well | With the code |
 | [`upgrading.md`](upgrading.md) | What an operator has to check before a new version | Add a section per version |
 | [`decoys.md`](decoys.md) | What decoys achieve against a public scanner: method, criteria, results | Replace with newer runs |
+| [`long-runs.md`](long-runs.md) | Fuzzing and soak test: how long, how much, what was found | Replace with newer runs |
 | [`benchmarks.md`](benchmarks.md) | Measured results, with the command and versions | Replace with newer runs |
 
 ## Conventions
