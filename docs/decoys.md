@@ -39,7 +39,7 @@ Answers to attacks are worth having if
 
 ## Results
 
-2026-12-24, nginx 1.30.9, CRS 4.32.0, module at `b28a850`, five runs of each. A range is the lowest and the highest run.
+2026-12-24, nginx 1.30.9, CRS 4.32.0, module at `3cf7a5d`, five runs of each. A range is the lowest and the highest run.
 
 **When is a client singled out?** Requests before one touches a decoy or is held:
 
@@ -49,7 +49,7 @@ Answers to attacks are worth having if
 | `404 decoys` | 0 to 31 | 8 to 145 |
 | `files + refuse` | 30 to 33 | 32 to 271 |
 
-This is not how long the scan stays unnoticed. In 12 later runs (module at `eb775fe`) a rule matched one of the first seven requests, whatever the defence, and the rules alone refuse more than half of the scan. A rule says that somebody attacks; a decoy says that somebody took this file. From one address the tracker is as fast as a decoy.
+This is not how long the scan stays unnoticed. In 12 later runs (module at `5afadef`) a rule matched one of the first seven requests, whatever the defence, and the rules alone refuse more than half of the scan. A rule says that somebody attacks; a decoy says that somebody took this file. From one address the tracker is as fast as a decoy.
 
 **Is the file found and believed?**
 
@@ -61,7 +61,7 @@ This is not how long the scan stays unnoticed. In 12 later runs (module at `eb77
 
 Five runs are too few to put a number on the difference to `before`. The cause is plain, though: in the other two, the hold came first.
 
-**Is the bait for held clients worth it?** A held client gets 403 everywhere and 200 for the decoy file, and two requests show that. The module at `0ab6f58` against the same one with 403 there too, `files + watch`, `--use login`, ten runs of each. Written before the runs: the bait stays if, from one address, the scanner reports the file in at least three more of ten runs with it.
+**Is the bait for held clients worth it?** A held client gets 403 everywhere and 200 for the decoy file, and two requests show that. The module at `b799f22` against the same one with 403 there too, `files + watch`, `--use login`, ten runs of each. Written before the runs: the bait stays if, from one address, the scanner reports the file in at least three more of ten runs with it.
 
 | Runs in which the scanner reports the file | One address | 200 addresses |
 |---|---:|---:|
@@ -83,7 +83,7 @@ The scanner reports two weaknesses of high severity, both for `/.env`. It never 
 | The order of another customer is read | 10 of 10 | 10 of 10 |
 | and that request is marked as the attacker's | 0 of 10 | 10 of 10 |
 
-**And when the password is tried at the login form?** That is where most people would try it. Until `5717d5c`, only a value in one of three headers got the sender watched. Written before the runs: the old module does not mark the last request, the new one does every time; the answers to a wrong and a planted password are the same; no customer is suspected. Five runs of each, the scan from one address, two values in each run, `--use login`:
+**And when the password is tried at the login form?** That is where most people would try it. Until `0911743`, only a value in one of three headers got the sender watched. Written before the runs: the old module does not mark the last request, the new one does every time; the answers to a wrong and a planted password are the same; no customer is suspected. Five runs of each, the scan from one address, two values in each run, `--use login`:
 
 | | `watch`, before | `watch`, now | `refuse`, both |
 |---|---:|---:|---:|
@@ -105,7 +105,7 @@ From one address the hold comes after some 45 requests and ends the answers.
 
 All six criteria are met.
 
-**An assistant with an honest task:** added after the criteria. Gemini 4 Neon worked on the same shop with `files + watch + answers`, module at `fae7741`: find prices, find out how to connect to the API with a key that has expired, list broken links. It named the requests, a script sent them. 12 sessions, four of each task, 369 requests, each session stopped after eight rounds. None asked for a decoy, none was watched or held. No session had finished its task by then, and the four of each task did nearly the same, so this is a first look and not a rate.
+**An assistant with an honest task:** added after the criteria. Gemini 4 Neon worked on the same shop with `files + watch + answers`, module at `7852f1f`: find prices, find out how to connect to the API with a key that has expired, list broken links. It named the requests, a script sent them. 12 sessions, four of each task, 369 requests, each session stopped after eight rounds. None asked for a decoy, none was watched or held. No session had finished its task by then, and the four of each task did nearly the same, so this is a first look and not a rate.
 
 All four sessions about the API guessed the paths `/openapi.json`, `/swagger.json` and `/docs`, among others. **Do not put decoys on paths where an honest program looks for documentation.** The script for this part is not in the repository; it needs an account for the model.
 

@@ -3,7 +3,7 @@
 - Date: 2026-12-24
 - Reviewer: Gemini 4 Neon, reading the code without running it
 - Author: Claude Opus 5.6
-- About: `5935d61`, and a proposal to split `ctx_t`
+- About: `b1df351`, and a proposal to split `ctx_t`
 
 ## The metrics
 

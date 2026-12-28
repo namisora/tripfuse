@@ -2,7 +2,7 @@
 
 ## tripfuse and ModSecurity
 
-Run on 2026-12-28 by the workflow [`bench`](../.github/workflows/bench.yml), [log and summary](https://github.com/namisora/tripfuse/actions/runs/52217434529):
+Run on 2026-12-28 by the workflow [`bench`](../.github/workflows/bench.yml):
 
 ```bash
 python3 bench/bench.py --nginx $NGINX_PREFIX --crs /path/to/coreruleset --rounds 5 --pin 0:2,3
@@ -66,7 +66,7 @@ A deny list with 100,000 networks and an event for every request lowered GET wit
 
 The same laptop, both versions side by side on one core, median of five runs:
 
-| Requests per second | CRS, `df6187a` | CRS, now | | NAXSI rules, `df6187a` | NAXSI rules, now | |
+| Requests per second | CRS, `68c2097` | CRS, now | | NAXSI rules, `68c2097` | NAXSI rules, now | |
 |---|---|---|---|---|---|---|
 | GET | 4,138 | 6,106 | +48% | 32,215 | 33,410 | +4% |
 | GET, 6 parameters | 3,163 | 5,071 | +60% | 28,516 | 29,535 | +4% |
@@ -74,15 +74,15 @@ The same laptop, both versions side by side on one core, median of five runs:
 | POST form, 9.3 kB | 926 | 1,685 | +82% | 12,426 | 12,378 | 0% |
 | GET, SQL injection | 3,480 | 5,056 | +45% | 26,758 | 28,431 | +6% |
 
-"Now" is `10b0433`. The slowest texts the fuzzer found, 100 kB each, take 59 and 69 ms since `c0ed320`, before 343 and 304 ms. A later run found a slower one: 101 ms, before 408 ms. The time grows in proportion to the length.
+"Now" is `94edba5`. The slowest texts the fuzzer found, 100 kB each, take 59 and 69 ms since `20fb98b`, before 343 and 304 ms. A later run found a slower one: 101 ms, before 408 ms. The time grows in proportion to the length.
 
 `tripfuse_metrics` costs less than 1% with NAXSI rules, median of nine runs, and nothing that stands out from the noise with CRS (-0.7 to -3.7%, median of five on a busier machine). Timing every request instead of one in 16 took up to 11% with NAXSI rules.
 
 ### Later on 2026-12-24: less work around the rules
 
-A request without parameters spent a third of its time in the engine on memory management and a sixth on walking through the rules. Whole nginx, one worker, 16 connections, `5717d5c` and the new version by turns on the same core, median of five runs, on a laptop that was also doing other things. **Compare only within the table.**
+A request without parameters spent a third of its time in the engine on memory management and a sixth on walking through the rules. Whole nginx, one worker, 16 connections, `0911743` and the new version by turns on the same core, median of five runs, on a laptop that was also doing other things. **Compare only within the table.**
 
-| Requests per second | CRS, `5717d5c` | CRS, now | | NAXSI rules, `5717d5c` | NAXSI rules, now | |
+| Requests per second | CRS, `0911743` | CRS, now | | NAXSI rules, `0911743` | NAXSI rules, now | |
 |---|---|---|---|---|---|---|
 | GET | 5,603 | 7,448 | +33% | 33,070 | 39,075 | +18% |
 | GET, 6 parameters | 4,310 | 5,778 | +34% | 29,268 | 32,880 | +12% |

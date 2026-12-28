@@ -3,7 +3,7 @@
 - Date: 2026-12-24
 - Reviewer: Gemini 4 Neon, reading the code without running it
 - Author: Claude Opus 5.6
-- About: `f3cf89c`, less work around the rules
+- About: `fbd74cb`, less work around the rules
 
 The reviewer looked for rules that are skipped by mistake, for TX variables stored in two places, and for anything of one request that is left for the next. It found nothing in these three. It found two ways in which the new version was worse than the old one:
 

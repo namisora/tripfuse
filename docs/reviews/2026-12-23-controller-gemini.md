@@ -3,7 +3,7 @@
 - Date: 2026-12-23
 - Reviewer: Gemini (model shown as "Neon"), running the code in its own virtual machine
 - Author: Claude Opus 5.6
-- Code: commits `81faa53` and `28d802e`
+- Code: commits `9930428` and `f3b211e`
 
 Each finding came with a script. The author confirmed all of them with tests that failed on the reviewed code.
 
@@ -21,4 +21,4 @@ Each finding came with a script. The author confirmed all of them with tests tha
 
 Found by the author on the way: logs arriving out of order slowed scoring to about 45 events per second (fixed in 0.1.1).
 
-Gemini confirmed 0.1.2 (`0d99324`): 43 tests pass, findings 8 and 9 gone.
+Gemini confirmed 0.1.2 (`04eae03`): 43 tests pass, findings 8 and 9 gone.

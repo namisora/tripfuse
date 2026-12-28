@@ -3,7 +3,7 @@
 - Date: 2026-12-23
 - Reviewer: Gemini (model shown as "Neon"). Its machine had neither Rust nor nginx, so all findings come from reading the code
 - Checked by: Claude Opus 5.6, the author of the code
-- Code: commit `7ee578e`
+- Code: commit `382f012`
 
 Every finding was checked by running it. "Real" means a test failed on the reviewed code.
 
