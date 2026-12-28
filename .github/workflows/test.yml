@@ -42,4 +42,4 @@ jobs:
           sudo apt-get install -qq libpcre2-dev zlib1g-dev libssl-dev python3-yaml
           tests/all.sh
         env:
-          NGINX: ${{ matrix.nginx }}
+          NGINX_TAG: ${{ matrix.nginx }}
