@@ -23,6 +23,8 @@ Several people and AI agents work here. Nobody remembers your session, so what m
 
 ## Checks
 
+`tests/all.sh` fetches what it needs and runs everything, as CI does. One at a time:
+
 ```bash
 (cd engine && cargo test --release && cargo clippy --all-targets)
 (cd engine && CRS_DIR=/path/to/coreruleset cargo test --release --test crs)

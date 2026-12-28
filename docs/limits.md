@@ -1,0 +1,21 @@
+# Known limits
+
+- **Rules only find what they describe.** Inspecting requests reduces risk; it does not repair an application.
+- **CPU.** Inspection happens in the nginx worker. An ordinary request takes about a millisecond, but 100 kB of hostile text can take 0.2 s, during which that worker does nothing else. `tripfuse_time_limit` ends it, a little late: one comparison is never interrupted, which can add some 20 ms for a text of 1 MB. A few such requests per second are still enough to slow everyone down. Set `SecRequestBodyNoFilesLimit` as low as your forms and APIs allow, for example `32768`, and use `limit_req`.
+- **Lists and proxies.** Lists and holds use the address nginx sees. Behind a load balancer, set up `ngx_http_realip_module`, or they apply to the balancer. Files are read when nginx starts or reloads.
+- **Shared addresses.** Behaviour is counted per IPv4 address or IPv6 /64. People behind one address are held together.
+- **Many addresses.** An attacker who spreads requests thinly stays below the behaviour limits. Rules and decoys still work.
+- **Detection mode keeps its own books.** Behaviour seen in `detect` locations never holds a client in `on` locations. A client that uses both takes two entries in the tracker zone.
+- **Bodies without a length.** A body that announces more than `SecRequestBodyLimit` is refused before it is read. A chunked one is read first, so set `client_max_body_size` as well.
+- **Large uploads.** A body is inspected in memory, so a location that accepts 200 MB needs more than 200 MB for each upload. Set `SecRequestBodyNoFilesLimit` there, or a body that is not a form keeps the worker busy for seconds. For very large files, use a location with `SecRequestBodyAccess Off`.
+- **Slow clients** are up to nginx. While a body arrives, the engine adds about 40 kB per connection. `client_body_timeout` does not stop a client that sends a byte now and then; use `limit_conn`. With response inspection on, a client that does not read its response holds up to twice `SecResponseBodyLimit`.
+- **Subrequests** (`auth_request`, `mirror`, SSI) are not inspected on their own; nginx skips the access phase for them.
+- **Agent signatures** can be replayed until they expire, only Ed25519 is supported, and Ed25519 is not post-quantum. The IETF draft may still change.
+- **Post-quantum policy** needs TLS to end in this nginx.
+- **Partial responses.** Response rules see only what the application sends. If you inspect responses, add `proxy_set_header Range "";` and `proxy_set_header If-Range "";` so that a client cannot ask for a part.
+- **Error pages.** A named location with a content handler such as `proxy_pass` does not get a refused request; the client sees the built-in error page. `error_page 403 /path` does work with `proxy_pass`, but the service behind it receives the original request headers.
+- **Uploads that parsers read differently are refused.** With `recommended.conf` a multipart body gets 400 if common frameworks could disagree about it. This includes `filename*=`, which `aiohttp`, Spring `WebClient` and `urllib3` 1.x send for names outside ASCII. The pair `filename=` and `filename*=` that .NET sends is accepted when both give the same ASCII name. Browsers and curl use neither.
+- **Other access modules.** With `satisfy any`, a third-party module that runs before tripfuse and grants access ends the phase, and the request is not inspected. The modules that come with nginx run later.
+- **NAXSI differences.** Bodies of an unknown content type are not refused, as rule 11 of NAXSI does, and `RAW_BODY` rules also see form and XML bodies.
+- **Not supported:** persistent collections (`ip.*`, `global.*`), XPath other than `/*` and `//@*`, regex look-around, Lua, ModSecurity audit logs, NAXSI `if:` conditions, and compressed responses from the application.
+- **Not tested:** HTTP/3, WebSocket messages, Windows.

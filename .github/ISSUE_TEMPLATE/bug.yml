@@ -1,0 +1,20 @@
+name: Something else is broken
+description: Building, loading rules, configuration, documents
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: how
+    attributes:
+      label: How can we see it ourselves?
+      description: Commands, nginx configuration, rules. Leave out everything real.
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: Version of tripfuse, nginx and the operating system
+    validations: {required: true}

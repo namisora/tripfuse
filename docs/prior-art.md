@@ -81,14 +81,14 @@ What an enterprise site needs and tripfuse does not have yet. **A** blocks produ
 | A | No review by a person, no fuzzing, no long run | [Plan for 0.3](plans/0.3.md), packages 2, 3 and 5 | Coraza connector: fuzzing and sanitizers in CI |
 | A | Known attacks on other engines not tried on ours | The ModSecurity advisories are mostly about bodies and transformations, where our own two bypasses were too. Passing all CRS tests does not cover them | ModSecurity advisories |
 | A | False positives on real traffic unknown | No trial yet | - |
-| B | One large request blocks a worker for up to `tripfuse_time_limit`, 250 ms by default | README, known limits | Separate process: open-appsec, CrowdSec |
+| B | One large request blocks a worker for up to `tripfuse_time_limit`, 250 ms by default | [Known limits](limits.md) | Separate process: open-appsec, CrowdSec |
 | B | All or nothing when rules change | `detect` or `on` per location, nothing per rule or share of traffic | F5: staged signatures |
 | B | Holds and counters end at one server | Shared memory of one nginx | CrowdSec: distributed decisions |
 | B | Must be built from source for each nginx version | No packages | Coraza connector: Ubuntu packages |
 | B | Numbers from two shared cores | [Benchmarks](benchmarks.md) | - |
 | C | No check against an API description, no GraphQL or gRPC | JSON is only read as arguments | F5 |
 | C | No JWT checks, no data masking in responses | Not supported | F5 |
-| C | HTTP/3 and WebSocket messages not tested, compressed responses not read | README, known limits | - |
+| C | HTTP/3 and WebSocket messages not tested, compressed responses not read | [Known limits](limits.md) | - |
 
 What sets tripfuse apart, to be kept: rules from two formats load unchanged or not at all, one scan for all rules, agents proven by signature, and decoys whose credentials are recognised when they come back. Being faster than ModSecurity alone is not special, zentinel-modsec reports that too.
 

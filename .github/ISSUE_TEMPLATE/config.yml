@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A way around the engine, a crash, a leak
+    url: https://github.com/namisora/tripfuse/security/advisories/new
+    about: Please report security problems privately.
+  - name: Question or idea
+    url: https://github.com/namisora/tripfuse/discussions
+    about: Ask, or show what you made.

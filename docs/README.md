@@ -8,6 +8,8 @@
 | [`plans/`](plans/) | Work for the next version: packages, who has them, when they are done. Now: [0.3](plans/0.3.md) | Yes, as work goes on |
 | [`roadmap.md`](roadmap.md) | What comes after the current plan | Yes |
 | [`prior-art.md`](prior-art.md) | Related projects, their strengths and weaknesses, and our gaps | Yes |
+| [`reference.md`](reference.md) | Directives, variables, events, metrics, agents, decoys | With the code |
+| [`limits.md`](limits.md) | What does not work, or not well | With the code |
 | [`upgrading.md`](upgrading.md) | What an operator has to check before a new version | Add a section per version |
 | [`decoys.md`](decoys.md) | What decoys achieve against a public scanner: method, criteria, results | Replace with newer runs |
 | [`benchmarks.md`](benchmarks.md) | Measured results, with the command and versions | Replace with newer runs |
