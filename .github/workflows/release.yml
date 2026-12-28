@@ -1,0 +1,88 @@
+# Builds and tries the container images. A tag such as v0.3.0-alpha.1 also publishes them,
+# together with the modules from inside them.
+name: release
+on:
+  push:
+    branches: [main]
+    tags: [v*]
+  pull_request:
+    paths: [Dockerfile, .dockerignore, examples/demo/**, tests/image/**, .github/workflows/release.yml]
+permissions:
+  contents: read
+jobs:
+  images:
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        nginx: [1.30.9, 1.31.11]
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The version of the engine is the one of the tag
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" engine/Cargo.toml
+      - name: Build
+        run: |
+          label="--label org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.licenses=Apache-2.0"
+          docker build -q $label --build-arg NGINX=${{ matrix.nginx }} -t tripfuse:plain .
+          docker build -q $label --build-arg NGINX=${{ matrix.nginx }} --target demo -t tripfuse:demo .
+      - run: tests/image/try.sh tripfuse:plain tripfuse:demo
+      - name: Pack
+        run: |
+          mkdir out
+          n=nginx-${{ matrix.nginx }}-${{ matrix.arch }}
+          docker tag tripfuse:plain plain:$n && docker tag tripfuse:demo demo:$n
+          docker save plain:$n demo:$n | gzip > out/images-$n.tar.gz
+          os=$(docker run --rm tripfuse:plain sh -c '. /etc/os-release; echo $ID$VERSION_ID')
+          docker run --rm tripfuse:plain cat /etc/nginx/modules/ngx_http_tripfuse_module.so > out/ngx_http_tripfuse_module-nginx-${{ matrix.nginx }}-$os-${{ matrix.arch }}.so
+          ls -l out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tripfuse-nginx-${{ matrix.nginx }}-${{ matrix.arch }}
+          path: out
+          retention-days: 14
+
+  test:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [images, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out
+          merge-multiple: true
+      - name: Push the images
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for f in out/images-*.tar.gz; do docker load -qi $f; done
+          for nginx in 1.30.9 1.31.11; do
+            for arch in amd64 arm64; do
+              docker tag plain:nginx-$nginx-$arch $IMAGE:$version-nginx$nginx-$arch && docker push -q $IMAGE:$version-nginx$nginx-$arch
+            done
+            docker buildx imagetools create -t $IMAGE:$version-nginx$nginx $IMAGE:$version-nginx$nginx-{amd64,arm64}
+          done
+          for arch in amd64 arm64; do
+            docker tag demo:nginx-1.30.9-$arch $IMAGE:$version-demo-$arch && docker push -q $IMAGE:$version-demo-$arch
+          done
+          docker buildx imagetools create -t $IMAGE:$version-demo -t $IMAGE:demo $IMAGE:$version-demo-{amd64,arm64}
+      - name: Release with the modules
+        run: |
+          cd out && rm images-*.tar.gz && sha256sum *.so > SHA256SUMS && cat SHA256SUMS && cd ..
+          # The part of the changelog about this version.
+          awk -v v="## ${GITHUB_REF_NAME#v}" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          case $GITHUB_REF_NAME in *-*) pre=--prerelease;; *) pre=;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag $pre -t "$GITHUB_REF_NAME" -F notes.md out/*

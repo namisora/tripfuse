@@ -1,0 +1,22 @@
+# Changelog
+
+What an operator has to check before a new version is in [docs/upgrading.md](docs/upgrading.md).
+
+## 0.3.0-alpha.1
+
+The first release with files to download. **For testing, with `tripfuse detect;`.** It has never run in production, and nobody with nginx module experience has reviewed the C module yet.
+
+- Container images with the module in the official nginx image, for amd64 and arm64, and one to try it out with OWASP CRS 4.32.0.
+- Modules for nginx 1.30.9 and 1.31.11, taken from these images. They were tried only there. On another system, build from source.
+- Decoy files with planted credentials, and watching instead of refusing the clients that use them.
+- Kinds of agents: what an agent proves is kept apart from what it claims.
+- One JSON event per refused request, and metrics for Prometheus.
+- A limit for the processor time of one request.
+- More requests per second with CRS, see [the benchmarks](docs/benchmarks.md).
+- Fuzz targets and a soak test.
+
+## 0.2.0
+
+The inspection engine for nginx: SecLang and NAXSI rules, all tests of OWASP CRS 4.32.0, agents proven by signature, decoy paths, and a policy for post-quantum key exchange. Never published as a release.
+
+The controller, which came before the engine, has [its own changelog](controller/CHANGELOG.md).

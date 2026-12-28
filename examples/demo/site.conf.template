@@ -1,0 +1,31 @@
+# MODE is detect or on, UPSTREAM the application behind it.
+server {
+    listen 80;
+    # One line for each request that was refused or would have been.
+    access_log /dev/stdout tripfuse_json if=$tripfuse_log;
+
+    tripfuse            ${MODE};
+    tripfuse_rules_file /etc/tripfuse/rules/recommended.conf;
+    tripfuse_rules_file /etc/tripfuse/crs/crs-setup.conf;
+    tripfuse_rules      'Include /etc/tripfuse/crs/rules/*.conf';
+
+    location / {
+        proxy_pass ${UPSTREAM};
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+# What answers if you name no application of your own.
+server {
+    listen 127.0.0.1:8081;
+    access_log off;
+    root /usr/share/nginx/html;
+    location / { try_files $uri /index.html; }
+}
+# Metrics for Prometheus, only from inside the container.
+server {
+    listen 127.0.0.1:9145;
+    access_log off;
+    location = /metrics { tripfuse_metrics; }
+}
