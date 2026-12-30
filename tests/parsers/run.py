@@ -218,8 +218,14 @@ class Php:
     def __init__(self, fmt, php, tmp):
         self.fmt, self.path = fmt, f"{tmp}/php-{os.getpid()}"
         options = {"max_input_vars": 1000, "display_errors": 0, "display_startup_errors": 0, "log_errors": 0, "post_max_size": "20M", "upload_tmp_dir": tmp, "enable_post_data_reading": 1, "opcache.enable": 1}
-        self.p = subprocess.Popen([php, "-b", self.path] + [a for k, v in options.items() for a in ("-d", f"{k}={v}")],
-                                  env=os.environ | {"PHP_FCGI_MAX_REQUESTS": "100000000"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.crashes = 0
+        self.command = [php, "-b", self.path] + [a for k, v in options.items() for a in ("-d", f"{k}={v}")]
+        self.start()
+
+    def start(self):
+        if os.path.exists(self.path):
+            os.unlink(self.path)
+        self.p = subprocess.Popen(self.command, env=os.environ | {"PHP_FCGI_MAX_REQUESTS": "100000000"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
             if os.path.exists(self.path):
                 break
@@ -253,7 +259,15 @@ class Php:
             ended |= t == 3
             i += 8 + n + pad
         if not ended:
-            raise Ended(f"php-cgi gave no whole answer, code {self.p.poll()}")
+            try:
+                code = self.p.wait(10)
+            except subprocess.TimeoutExpired:
+                raise Ended(f"php-cgi gave no whole answer, only {len(got)} bytes") from None
+            self.crashes += 1
+            if code >= 0 or self.crashes > 1000:
+                raise Ended(f"php-cgi ended with code {code}")
+            self.start()  # A crash. No application saw this body.
+            return {"php": None}
         seen = json.loads(out.partition(b"\r\n\r\n")[2])
         return {"php": seen}
 
@@ -494,6 +508,7 @@ def compare(job):
                         old = examples.setdefault(f"{name} {what}", [])
                         if len(old) < 20:
                             old.append({"type": kind.decode("latin-1"), "body": body.decode("latin-1")[:4000], "engine": e, name: s})
+        totals["crashes of PHP"] = apps[1].crashes
     for a in [engine] + apps:
         if hasattr(a, "p"):
             a.p.kill()
@@ -526,7 +541,8 @@ def main():
                     r[2].setdefault(k, []).extend(v)
     for fmt, (totals, differ, _) in results.items():
         n = totals.pop("bodies")
-        print(f"{fmt}: {n} bodies, seed {o.seed}; " + ", ".join(f"{k} {v * 100 // n} %" for k, v in sorted(totals.items())))
+        crashes = totals.pop("crashes of PHP", 0)
+        print(f"{fmt}: {n} bodies, seed {o.seed}; " + ", ".join(f"{k} {v * 100 // n} %" for k, v in sorted(totals.items())) + (f"; PHP crashed {crashes} times" if crashes else ""))
         for (name, what), c in sorted(differ.items()):
             print(f"  DIFFERENT {name}, {what}: {c}")
         failed += sum(differ.values())
