@@ -7,6 +7,7 @@
 - XML 1.1 is refused as a body that cannot be parsed.
 - Rules of phase 4 also run for responses whose body is not inspected. With OWASP CRS, a response can now be refused for its score where it was not before.
 - The service behind `error_page 403 /uri` no longer gets the body of the refused request. If the body had not been read yet, the client sees the built-in page instead.
+- A request for which `setvar` puts together more than 16 MB of text is refused, with the reason `time`, also with `tripfuse_time_limit 0`. Plain copies such as `setvar:tx.a=%{tx.b}` do not count.
 
 ## After the watching of login forms of 2026-12-24
 

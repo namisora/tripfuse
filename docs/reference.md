@@ -10,7 +10,7 @@ Directives, variables, events, metrics, agents and decoys. How to start is in th
 | `tripfuse_rules_file FILE` | Load rules. Repeats add up, also across nested blocks |
 | `tripfuse_rules 'TEXT'` | Rules written in the nginx configuration |
 | `tripfuse_fail_open on \| off` | Pass requests if the engine fails. Default `off` |
-| `tripfuse_time_limit TIME` | Processor time for inspecting one request, over all phases. Default `250ms`, `0` for no limit. A request that needs more is refused, and in `detect` mode reported, with the reason `time`. After an internal redirect, time already spent counts; the limit of the new location applies if its rules or mode differ |
+| `tripfuse_time_limit TIME` | Processor time for inspecting one request, over all phases. Default `250ms`, `0` for no limit. A request that needs more is refused, and in `detect` mode reported, with the reason `time`. The same happens, whatever the limit, if `setvar` puts together more than 16 MB of text for one request. After an internal redirect, time already spent counts; the limit of the new location applies if its rules or mode differ |
 | `tripfuse_agents FILE` | Known agents: their keys, names, networks and kinds, see [below](#kinds-of-agents) |
 | `tripfuse_decoy PATH ...` | Paths nobody should open. The answer is 404 and the client is held |
 | `tripfuse_decoy_file PATH FILE` | A decoy that answers with the content of FILE and planted credentials, see [below](#decoy-files). In `http` and `server` |

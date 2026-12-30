@@ -5,6 +5,7 @@ What an operator has to check before a new version is in [docs/upgrading.md](doc
 ## Unreleased
 
 - **Security:** ways around the rules and leaks of refused responses, found by trying all published ModSecurity advisories. See [the review](docs/reviews/2026-12-30-modsecurity-advisories.md).
+- A rule that adds to a variable with every match, such as `setvar:tx.a=%{tx.a}%{tx.a}`, could take all memory. One request can now build 16 MB of such texts.
 
 ## 0.3.0-alpha.1
 
