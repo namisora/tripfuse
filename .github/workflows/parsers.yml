@@ -24,6 +24,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: sudo apt-get update -qq && sudo apt-get install -qq python3-venv nodejs npm default-jdk-headless php-cgi php-xml
+      # Gets and builds everything. An error here gives nothing away.
+      - run: tests/parsers/run.sh --help > /dev/null
       - run: tests/parsers/run.sh --count "$COUNT" --seed "$SEED" --details /tmp/found.json 2> /tmp/errors
       - if: failure()
         run: cat /tmp/errors /tmp/found.json 2> /dev/null | openssl cms -encrypt -binary -stream -aes256 -outform DER -out found.cms .github/findings.pem
