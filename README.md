@@ -124,7 +124,7 @@ Please read [docs/limits.md](docs/limits.md) before you rely on it. The most imp
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change. Good places to begin are the [issues for a first contribution](https://github.com/namisora/tripfuse/contribute), the [plan for 0.3](docs/plans/0.3.md) and the [roadmap](docs/roadmap.md).
 
-**Most wanted: a review of the [C module](nginx/ngx_http_tripfuse_module.c) by someone who knows nginx modules.** The author's notes say [where to look first](docs/reviews/2026-12-23-engine-author-notes.md#where-a-reviewer-should-look-first). Cases where the engine and your framework read a body differently are just as welcome.
+**Most wanted: a review of the [C module](nginx/ngx_http_tripfuse_module.c) by someone who knows nginx modules.** [This page](docs/reviews/request-c-module.md) says where to look first. Cases where the engine and your framework read a body differently are just as welcome.
 
 Security problems: please report them [privately](SECURITY.md). Related projects, with strengths, weaknesses and our gaps: [docs/prior-art.md](docs/prior-art.md).
 

@@ -2,11 +2,15 @@
 
 What an operator has to check before a new version is in [docs/upgrading.md](docs/upgrading.md).
 
-## Unreleased
+## 0.3.0-alpha.2
 
-- **Security:** ways around the rules and leaks of refused responses, found by trying all published ModSecurity advisories. See [the review](docs/reviews/2026-12-30-modsecurity-advisories.md).
+**Update if you use 0.3.0-alpha.1:** requests could get past the rules, and refused responses could reach the client. Still for testing only, with `tripfuse detect;`. The fixes have not been reviewed by a second person yet.
+
+- **Security:** ways around the rules and leaks of refused responses, found by trying all published ModSecurity advisories. See [the review](https://github.com/namisora/tripfuse/blob/v0.3.0-alpha.2/docs/reviews/2026-12-30-modsecurity-advisories.md).
 - A rule that adds to a variable with every match, such as `setvar:tx.a=%{tx.a}%{tx.a}`, could take all memory. One request can now build 16 MB of such texts.
-- **Security:** bodies that some applications read differently, found by comparing with parsers of Python, PHP, Node and Java. See [docs/parsers.md](docs/parsers.md).
+- **Security:** bodies that some applications read differently, found by comparing with parsers of Python, PHP, Node and Java. See [docs/parsers.md](https://github.com/namisora/tripfuse/blob/v0.3.0-alpha.2/docs/parsers.md).
+- The CRS tests also run with `go-ftw`: all 5,516 pass. Our own runner had left out 38 of them.
+- What to check before the update: [docs/upgrading.md](https://github.com/namisora/tripfuse/blob/v0.3.0-alpha.2/docs/upgrading.md).
 
 ## 0.3.0-alpha.1
 
