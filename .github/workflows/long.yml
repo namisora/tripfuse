@@ -50,7 +50,8 @@ jobs:
         run: |
           mkdir /tmp/found
           # -fork starts a new process for every job. "request" loads all of CRS each time, so it keeps its processes.
-          mode=-fork=4
+          # It also goes on after a timeout or a lack of memory and reports success, unless told not to.
+          mode="-fork=4 -ignore_timeouts=0 -ignore_ooms=0"
           [ ${{ matrix.target }} != request ] || mode="-jobs=4 -workers=4"
           if cargo fuzz run ${{ matrix.target }} -- $mode -max_total_time=$((MINUTES * 60)) -timeout=20 -rss_limit_mb=3000 > /tmp/found/log 2>&1; then
             grep -E '^#[0-9]+: cov' /tmp/found/log | sed -n '1p;$p'
