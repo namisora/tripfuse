@@ -70,7 +70,7 @@ One nginx worker, 16 connections, the same CRS at paranoia level 1, blocking on,
 
 Versions, method and limits of this comparison: [docs/benchmarks.md](docs/benchmarks.md).
 
-Five fuzz targets ran for 5 h 15 min each, and nginx with the module for 5 h 15 min under mixed traffic, with and without reloads and with AddressSanitizer: no crash, and memory levels off. Numbers and gaps: [docs/long-runs.md](docs/long-runs.md).
+Five fuzz targets ran for 26 hours each, and nginx with the module five times for 5 h 15 min under mixed traffic, with and without reloads and with AddressSanitizer: no crash, and memory levels off. Still open: a few made-up rule files took more than 20 seconds to process. Numbers and gaps: [docs/long-runs.md](docs/long-runs.md).
 
 ## Install
 

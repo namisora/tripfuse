@@ -1,41 +1,45 @@
 # Long runs
 
-What fuzzing and the soak test found when they ran for hours: the run of 28 December 2026 on `main` at `8a89780`, on shared GitHub runners. [Log of the run](https://github.com/namisora/tripfuse/actions/runs/52226369458).
+What fuzzing and the soak test found when they ran for hours: five runs one after the other, 28 to 30 December 2026, on shared GitHub runners. The first was on `main` at `8a89780`, the others at `d3fae23`, which differs only in documents. Logs: [1](https://github.com/namisora/tripfuse/actions/runs/52226369458), [2](https://github.com/namisora/tripfuse/actions/runs/52311514758), [3](https://github.com/namisora/tripfuse/actions/runs/52429485287), [4](https://github.com/namisora/tripfuse/actions/runs/52474472439), [5](https://github.com/namisora/tripfuse/actions/runs/52532280671).
 
-**No crash, no timeout, no sanitizer report, no wrong answer.** This lowers the odds of a fault; it does not prove that there is none. The [plan for 0.3](plans/0.3.md) asks for longer runs than these.
+**No crash, no sanitizer report, no wrong answer. One open point: in the last run, 14 inputs of the target `rules` took longer than 20 seconds.** This lowers the odds of a fault; it does not prove that there is none.
 
 ## Fuzzing
 
-Each target ran for 5 h 15 min on one runner with 4 processes. An input that takes longer than 20 seconds, or a process that needs more than 3 GB, counts as a finding.
+Each target ran for 26 h 15 min in total, five times 5 h 15 min on one runner with 4 processes. Each run began with the inputs that the one before had kept. An input that takes longer than 20 seconds, or a process that needs more than 3 GB, counts as a finding.
 
-| Target | What it feeds | Inputs tried | Findings |
-|---|---|---|---|
-| `bodies` | Body parsers | 882 million | 0 |
-| `agents` | Agent signatures | 168 million | 0 |
-| `transforms` | Transformations | 62 million | 0 |
-| `rules` | SecLang and NAXSI parsers | 4.4 million | 0 |
-| `request` | Whole requests against all of CRS | 1.0 million | 0 |
+| Target | What it feeds | Inputs tried | Crashes | Too slow |
+|---|---|---|---|---|
+| `bodies` | Body parsers | 1,662 million | 0 | 0 |
+| `agents` | Agent signatures | 806 million | 0 | 0 |
+| `transforms` | Transformations | 270 million | 0 | 0 |
+| `rules` | SecLang parser, then a request against the rules | 13.5 million | 0 | **14** |
+| `request` | Whole requests against all of CRS | 2.8 million | 0 | 0 |
 
-`request` is by far the slowest, about 13 inputs per second and process, so it is also the least explored. An earlier run of the same length had no findings in the other four targets either; its log is no longer available, and it did not test `request` properly.
+**The 14 slow inputs** are rule files that the fuzzer made up, not requests. Rule files come from the operator, not from a client. The cause is not known: the workflow went on after a slow input, reported success and did not keep it. It now stops and keeps the input. `rules` has to run again.
+
+`request` is by far the slowest, between 3 and 13 inputs per second and process, so it is also the least explored. In the later runs a good part of its time went into reading the kept inputs again. Those are included in the numbers above.
 
 ## Soak test
 
-Three runs of 5 h 15 min each, nginx 1.30.9 with two workers and CRS 4.32.0: clean requests, attacks, damaged HTTP, slow clients, and clients that go away in the middle. Once a second a clean request had to get 200, or 403 if its address was on hold for an earlier attack, and an attack 403. Memory is the private memory of the larger worker, read once a minute.
+Three kinds of run, each five times for 5 h 15 min, with nginx started anew every time: nginx 1.30.9 with two workers and CRS 4.32.0, clean requests, attacks, damaged HTTP, slow clients, and clients that go away in the middle. Once a second a clean request had to get 200, or 403 if its address was on hold for an earlier attack, and an attack 403. Memory is the private memory of the larger worker, read once a minute. The table has the lowest and highest value of the five runs.
 
-| Run | Requests | Largest worker after 30 min | Largest worker at the end | Highest |
+| Run | Requests, all five | Largest worker after 30 min | Largest worker at the end | Highest |
 |---|---|---|---|---|
-| No reload | 3.76 million | 29 MB | 31 MB | 34 MB |
-| Reload every 5 minutes | 3.76 million | 42 MB | 47 MB | 51 MB |
-| Reload every 5 minutes, AddressSanitizer | 1.89 million | 571 MB | 612 MB | 626 MB |
+| No reload | 18.8 million | 29-30 MB | 31-32 MB | 34 MB |
+| Reload every 5 minutes | 18.8 million | 41-43 MB | 46-47 MB | 51 MB |
+| Reload every 5 minutes, AddressSanitizer | 9.4 million | 569-588 MB | 609-621 MB | 632 MB |
 
-With reloads the memory grows during the first hour and then stays between 42 and 51 MB per worker. AddressSanitizer needs much more memory by design; that run looks for memory errors, not for consumption. Leak detection was off in it.
+With reloads the memory grows during the first hour and then stays between 41 and 51 MB per worker. AddressSanitizer needs much more memory by design; that run looks for memory errors, not for consumption. Leak detection was off in it.
+
+Five runs of 5 h 15 min are not one of 12 hours, which the [plan for 0.3](plans/0.3.md) asks for: what only shows after 6 hours would not be seen here.
 
 Not covered: TLS, HTTP/2, large uploads, and more than about 200 requests per second.
 
 ## Repeat it
 
 ```bash
-cd engine && cargo fuzz run bodies -- -fork=4 -max_total_time=18900 -timeout=20 -rss_limit_mb=3000
+cd engine && cargo fuzz run bodies -- -fork=4 -ignore_timeouts=0 -ignore_ooms=0 -max_total_time=18900 -timeout=20 -rss_limit_mb=3000
 python3 bench/soak.py --nginx PREFIX --crs /path/to/coreruleset --dir DIR --hours 5.25 --reload 300
 ```
 
