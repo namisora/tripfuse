@@ -1,5 +1,13 @@
 # Upgrading
 
+## After 0.3.0-alpha.1
+
+- **Update if you use 0.3.0-alpha.1.** Requests could get past rules, and refused responses could reach the client, see [the review](reviews/2026-12-30-modsecurity-advisories.md).
+- More multipart bodies count as malformed: a blank next to `=` in a Content-Disposition, a `*` in an unquoted value, and an unquoted boundary whose beginning also occurs elsewhere in the body.
+- XML 1.1 is refused as a body that cannot be parsed.
+- Rules of phase 4 also run for responses whose body is not inspected. With OWASP CRS, a response can now be refused for its score where it was not before.
+- The service behind `error_page 403 /uri` no longer gets the body of the refused request. If the body had not been read yet, the client sees the built-in page instead.
+
 ## After the watching of login forms of 2026-12-24
 
 - **Restart nginx, do not only reload it.** The tracker zone has a new layout, and a reload keeps the old memory.

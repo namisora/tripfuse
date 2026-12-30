@@ -2,6 +2,10 @@
 
 What an operator has to check before a new version is in [docs/upgrading.md](docs/upgrading.md).
 
+## Unreleased
+
+- **Security:** ways around the rules and leaks of refused responses, found by trying all published ModSecurity advisories. See [the review](docs/reviews/2026-12-30-modsecurity-advisories.md).
+
 ## 0.3.0-alpha.1
 
 The first release with files to download. **For testing, with `tripfuse detect;`.** It has never run in production, and nobody with nginx module experience has reviewed the C module yet.

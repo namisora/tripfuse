@@ -464,6 +464,175 @@ SecRule ARGS:p "@streq 4" "id:35,phase:4,redirect:https://example.com/4"
         self.assertNotIn(b"SECRET", self.body())
 
 
+def h2_frame(kind, flags, stream, payload=b""):
+    return len(payload).to_bytes(3, "big") + bytes([kind, flags]) + stream.to_bytes(4, "big") + payload
+
+
+def h2_headers(*fields):
+    """HPACK without compression: every field spelled out."""
+    return b"".join(b"\0" + bytes([len(k)]) + k.encode() + bytes([len(v)]) + v.encode() for k, v in fields)
+
+
+class Advisories(Base):
+    """What was published about the nginx connector of ModSecurity, tried on this
+    module. See docs/reviews/2026-12-30-modsecurity-advisories.md."""
+    LOCAL = "tripfuse on; tripfuse_rules_file rules.conf;"
+    RULES = BASE + '''SecResponseBodyAccess On
+SecResponseBodyMimeType text/html text/plain
+SecResponseBodyLimit 200000
+SecRule REQUEST_URI "@contains three" "id:40,phase:3,deny,status:403"
+SecRule RESPONSE_BODY "@contains SECRET" "id:41,phase:4,deny,status:403"
+SecRule REQUEST_URI "@contains four" "id:42,phase:4,deny,status:403"
+'''
+
+    def proxy(self):
+        return f"proxy_pass http://127.0.0.1:{self.backend.server_port};"
+
+    def files(self, **content):
+        (self.dir / "html").mkdir(exist_ok=True)
+        for name, data in content.items():
+            (self.dir / "html" / name.replace("_", ".")).write_bytes(data)
+
+    def raw(self, data, seconds=1.0, more=()):
+        """Everything the server sends within this time."""
+        out = b""
+        with socket.create_connection(("127.0.0.1", self.port)) as s:
+            s.sendall(data)
+            for part in more:
+                time.sleep(0.2)
+                s.sendall(part)
+            s.settimeout(0.2)
+            end = time.time() + seconds
+            while time.time() < end:
+                try:
+                    part = s.recv(65536)
+                except TimeoutError:
+                    continue
+                if not part:
+                    break
+                out += part
+        return out
+
+    def stalled(self, path, *fields):
+        """Over HTTP/2, with a window that is opened only later."""
+        return self.raw(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + h2_frame(4, 0, 0, b"\0\4\0\0\0\0")
+                        + h2_frame(1, 5, 1, h2_headers((":method", "GET"), (":scheme", "http"), (":authority", "x"), (":path", path), *fields)),
+                        more=[h2_frame(8, 0, 1, (1_000_000).to_bytes(4, "big")), h2_frame(8, 0, 0, (1_000_000).to_bytes(4, "big"))])
+
+    def test_9mwg_4g8r_7jrf_refused_request_and_post_action(self):
+        self.start(rules=self.RULES, location=self.LOCAL + "post_action /after;", server=f"location /after {{ {self.proxy()} }}")
+        self.assertEqual(self.curl("/?b=1", "-d", "a=attack"), "403")
+        self.assertEqual([b for _, b in Backend.seen if b"attack" in b], [])
+
+    def test_9mwg_4g8r_7jrf_body_of_a_refused_request(self):
+        self.start(rules=self.RULES, location=self.LOCAL, server=f"error_page 403 /denied; location = /denied {{ {self.proxy()} }}")
+        self.assertEqual(self.curl("/?b=1", "-d", "a=attack"), "403")
+        self.assertEqual([b for _, b in Backend.seen if b"attack" in b], [])
+
+    def test_9mwg_4g8r_7jrf_body_that_nobody_has_read(self):
+        """Refused in phase 1, so the body is still on its way."""
+        for page in ("error_page 403 /denied;", "post_action /denied;", "post_action @named;"):
+            with self.subTest(page):
+                self.start(rules=self.RULES + 'SecRule REQUEST_URI "@contains early" "id:43,phase:1,deny,status:403"\n', location=self.LOCAL,
+                           server=f"{page} location = /denied {{ {self.proxy()} }} location @named {{ {self.proxy()} }}")
+                Backend.seen.clear()
+                self.assertEqual(self.curl("/early", "-d", "a=attack"), "403")
+                self.assertEqual(self.curl("/early", "-d", "a=attack", "-H", "Transfer-Encoding: chunked"), "403")
+                self.assertEqual([b for _, b in Backend.seen if b"attack" in b], [])
+                Backend.seen.clear()
+                self.assertEqual(self.curl("/fine", "-d", "a=b"), "200")
+                self.assertEqual(Backend.seen[0], ("/fine", b"a=b"))
+                self.stop()
+
+    def test_9f3j_c4wv_h6jg_failed_condition_with_a_stalled_page(self):
+        self.files(s_html=b"q" * 5000 + b"SECRET")
+        self.start(rules=self.RULES, server=f"http2 on; location /f/ {{ {self.LOCAL} alias html/; }}")
+        self.assertNotIn(b"SECRET", self.stalled("/f/s.html", ("if-match", '"x"')))
+        self.assertNotIn(b"SECRET", self.stalled("/f/s.html"))
+
+    def test_7hhv_x783_78j8_refused_in_phase_3_with_a_stalled_page(self):
+        self.files(three_bin=b"q" * 5000 + b"SECRET")
+        plain = "default_type application/octet-stream; types { }"
+        self.start(rules=self.RULES, server=f"http2 on; location /f/ {{ {self.LOCAL} {plain} alias html/; }}")
+        out = self.stalled("/f/three.bin")
+        self.assertIn(b"403 Forbidden", out)
+        self.assertNotIn(b"SECRET", out)
+        self.stop()
+        self.start(rules=self.RULES, server=f"location /f/ {{ {self.LOCAL} {plain} limit_rate 100; alias html/; }}")
+        self.assertNotIn(b"qqqq", self.raw(b"GET /f/three.bin HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", 3))
+
+    def test_7hhv_x783_78j8_refused_for_its_size_with_a_stalled_page(self):
+        self.files(s_html=b"q" * 500_000 + b"SECRET")
+        self.start(rules=self.RULES + "SecResponseBodyLimitAction Reject\n", server=f"http2 on; location /f/ {{ {self.LOCAL} alias html/; }}")
+        self.assertNotIn(b"qqqq", self.stalled("/f/s.html"))
+        self.assertNotIn(b"zzzz", self.stalled("/big"))
+
+    def test_92w2_mw7w_rqh4_ranges_of_files(self):
+        self.files(s_html=b"q" * 5000 + b"SECRET")
+        self.start(rules=self.RULES, server=f"location /f/ {{ {self.LOCAL} alias html/; }}")
+        for r in ("5000-5002", "0-10,5000-5002,5003-5005", "-3"):
+            self.assertEqual(self.curl("/f/s.html", "-r", r), "403", r)
+
+    def test_4p43_6vgc_x9j9_files_behind_auth_request(self):
+        self.files(s_html=b"q" * 5000 + b"SECRET")
+        self.start(rules=self.RULES, http="sendfile on;", server=f"location /f/ {{ {self.LOCAL} auth_request /auth; alias html/; }} location /auth {{ {self.LOCAL} return 204; }}")
+        self.assertEqual(self.curl("/f/s.html"), "403")
+
+    def test_278m_3w2f_cc2q_error_page_as_a_way_to_route(self):
+        self.start(rules=self.RULES, server=f"location /r {{ error_page 418 = @b; return 418; }} location @b {{ {self.LOCAL} {self.proxy()} }}")
+        self.assertEqual(self.curl("/r?a=1"), "200")
+        Backend.seen.clear()
+        self.assertEqual(self.curl("/r?a=attack"), "403")
+        self.assertEqual(self.curl("/r", "-d", "a=attack"), "403")
+        self.assertEqual(Backend.seen, [])
+
+    def test_jqxg_36p5_9cm3_application_that_stops_early(self):
+        for head in (b"Content-Length: 9000", b"Transfer-Encoding: chunked"):
+            with self.subTest(head), socket.create_server(("127.0.0.1", 0)) as server:
+                def serve():
+                    c, _ = server.accept()
+                    with c:
+                        c.recv(65536)
+                        c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n" + head + b"\r\n\r\n6\r\nSECRET\r\n")
+                threading.Thread(target=serve, daemon=True).start()
+                self.start(rules=self.RULES, server=f"location /cut {{ {self.LOCAL} proxy_http_version 1.1; proxy_pass http://127.0.0.1:{server.getsockname()[1]}; }}")
+                self.assertNotIn(b"SECRET", self.raw(b"GET /cut HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", 2))
+                self.stop()
+
+    def test_qhmw_95pf_vvf2_http2_without_a_method(self):
+        self.start(rules=self.RULES, server=f"http2 on; error_page 400 @e; location @e {{ {self.LOCAL} {self.proxy()} }}")
+        for fields in ([(":path", "/"), ("a", "b")], [(":path", "/"), (":scheme", "http")]):
+            self.raw(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + h2_frame(4, 0, 0) + h2_frame(1, 5, 1, h2_headers(*fields)), 0.5)
+        self.assertEqual(self.curl("/", "--http1.1"), "200")
+
+    def test_r356_2ww2_r69w_page_for_a_body_that_is_too_large(self):
+        self.files(front_html=b"sorry")
+        for page in ("/413.html", "/x"):
+            self.start(rules=self.RULES, server=f"client_max_body_size 10; error_page 413 {page}; location {page} {{ {self.LOCAL} root html; try_files /none /front.html; }} location /front.html {{ {self.LOCAL} root html; }}")
+            self.raw(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n", 0.5)
+            self.assertEqual(self.curl("/"), "200")
+            self.stop()
+
+    def test_h468_rphv_32xj_page_for_a_body_that_nginx_refuses(self):
+        self.files(e_html=b"sorry")
+        self.start(rules=self.RULES, server=f"client_max_body_size 1000; error_page 400 413 /e.html; location = /e.html {{ {self.LOCAL} root html; }}")
+        head = b"POST / HTTP/1.1\r\nHost: x\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
+        for body in (b"zz\r\n", b"7d0\r\n" + b"a" * 2000 + b"\r\n0\r\n\r\n"):
+            for more in ((), (body,)):
+                with self.subTest(body[:4], late=bool(more)):
+                    self.assertIn(b"sorry", self.raw(head if more else head + body, 1, more))
+        self.assertEqual(self.curl("/"), "200")
+
+    def test_2h3m_xwfc_8qw3_phase_4_without_a_body(self):
+        """A rule of phase 4 that does not need the body."""
+        self.files(four_html=b"x", four_json=b"{}")
+        self.start(rules=self.RULES, server=f"location /f/ {{ {self.LOCAL} types {{ text/html html; application/json json; }} alias html/; }}")
+        self.assertEqual(self.curl("/f/four.html"), "403")
+        self.assertEqual(self.curl("/f/four.json"), "403")
+        self.assertEqual(self.curl("/f/four.json", "-I"), "403")
+        self.assertEqual(self.curl("/"), "200")
+
+
 class Redirects(Base):
     """What a second set of rules sees after an internal redirect."""
 

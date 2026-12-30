@@ -495,6 +495,8 @@ impl Tx {
     }
 
     pub fn request_header(&mut self, name: &[u8], value: &[u8]) {
+        // nginx leaves a tab in front, applications do not.
+        let value = transform::trim_blank(value);
         self.put(Var::ReqHeaders, name, value);
         self.put(Var::ReqHeadersNames, name, name);
         if let Some(d) = &self.decoys {

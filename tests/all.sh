@@ -28,7 +28,7 @@ step "Engine"
 step "nginx with the module"
 prefix=$w/install-$NGINX_TAG
 (cd "$w/$NGINX_TAG"
- auto/configure --prefix="$prefix" --with-compat --with-http_ssl_module --with-http_v2_module --with-http_realip_module \
+ auto/configure --prefix="$prefix" --with-compat --with-http_ssl_module --with-http_v2_module --with-http_realip_module --with-http_auth_request_module \
      --add-dynamic-module="$root/nginx" --add-dynamic-module="$w/naxsi/naxsi_src" > "$w/configure.log" || { tail -n 20 "$w/configure.log"; exit 1; }
  make -s -j4 > "$w/make.log" 2>&1 || { tail -n 40 "$w/make.log"; exit 1; }
  make -s install > /dev/null)

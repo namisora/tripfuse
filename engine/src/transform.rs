@@ -186,6 +186,19 @@ pub fn url_decode(s: &[u8], unicode: bool) -> Vec<u8> {
     out
 }
 
+/// Every name in https://html.spec.whatwg.org/entities.json for one character of
+/// ASCII, and two blanks that are not. The first few need no semicolon.
+const ENTITIES: [(&str, u8); 44] = [
+    ("amp", b'&'), ("lt", b'<'), ("gt", b'>'), ("quot", b'"'), ("nbsp", 0xa0), ("shy", 0xad),
+    ("Tab", b'\t'), ("NewLine", b'\n'), ("excl", b'!'), ("num", b'#'), ("dollar", b'$'), ("percnt", b'%'), ("apos", b'\''),
+    ("lpar", b'('), ("rpar", b')'), ("ast", b'*'), ("midast", b'*'), ("plus", b'+'), ("comma", b','), ("period", b'.'), ("sol", b'/'),
+    ("colon", b':'), ("semi", b';'), ("equals", b'='), ("quest", b'?'), ("commat", b'@'), ("lsqb", b'['), ("lbrack", b'['),
+    ("bsol", b'\\'), ("rsqb", b']'), ("rbrack", b']'), ("Hat", b'^'), ("lowbar", b'_'), ("UnderBar", b'_'), ("grave", b'`'),
+    ("DiacriticalGrave", b'`'), ("lcub", b'{'), ("lbrace", b'{'), ("rcub", b'}'), ("rbrace", b'}'), ("verbar", b'|'), ("vert", b'|'), ("VerticalLine", b'|'), ("NonBreakingSpace", 0xa0),
+];
+const WITHOUT_SEMICOLON: usize = 6;
+const MAX_ENTITY: usize = 16;
+
 fn html_entity_decode(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
     let mut i = 0;
@@ -207,22 +220,15 @@ fn html_entity_decode(s: &[u8]) -> Vec<u8> {
                 }
             } else {
                 let start = i + 1;
-                let len = s[start..].iter().take(8).take_while(|b| b.is_ascii_alphanumeric()).count();
-                let byte = match s[start..start + len].to_ascii_lowercase().as_slice() {
-                    b"quot" => Some(b'"'),
-                    b"amp" => Some(b'&'),
-                    b"lt" => Some(b'<'),
-                    b"gt" => Some(b'>'),
-                    b"nbsp" => Some(0xa0),
-                    b"apos" => Some(b'\''),
-                    b"colon" => Some(b':'),
-                    b"tab" => Some(b'\t'),
-                    b"newline" => Some(b'\n'),
-                    b"lpar" => Some(b'('),
-                    b"rpar" => Some(b')'),
-                    _ => None,
-                };
-                if let Some(b) = byte {
+                let len = s[start..].iter().take(MAX_ENTITY).take_while(|b| b.is_ascii_alphanumeric()).count();
+                let name = &s[start..start + len];
+                let known = |n: &&(&str, u8)| name.eq_ignore_ascii_case(n.0.as_bytes());
+                // Browsers know some names without the semicolon, whatever follows.
+                let found = ENTITIES.iter().find(known).map(|e| (len, e.1)).or_else(|| {
+                    ENTITIES[..WITHOUT_SEMICOLON].iter().find(|e| name.get(..e.0.len()).is_some_and(|n| n.eq_ignore_ascii_case(e.0.as_bytes())))
+                        .map(|e| (e.0.len(), e.1))
+                });
+                if let Some((len, b)) = found {
                     out.push(b);
                     i = start + len + usize::from(s.get(start + len) == Some(&b';'));
                     continue;
@@ -330,15 +336,28 @@ fn css_decode(s: &[u8]) -> Vec<u8> {
 
 fn utf8_to_unicode(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
-    for chunk in s.utf8_chunks() {
-        for c in chunk.valid().chars() {
-            if c.is_ascii() {
-                out.push(c as u8);
-            } else {
-                out.extend_from_slice(format!("%u{:04x}", c as u32).as_bytes());
+    let mut i = 0;
+    while i < s.len() {
+        let lead = s[i];
+        // Also sequences longer than allowed, and halves of a surrogate pair:
+        // some applications decode them.
+        let len = match lead {
+            0xc0..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf7 => 4,
+            _ => 1,
+        };
+        match s.get(i + 1..i + len) {
+            Some(rest) if len > 1 && rest.iter().all(|b| b & 0xc0 == 0x80) => {
+                let code = rest.iter().fold(lead as u32 & (0x7f >> len), |c, b| c << 6 | (b & 0x3f) as u32);
+                out.extend_from_slice(format!("%u{code:04x}").as_bytes());
+                i += len;
+            }
+            _ => {
+                out.push(lead);
+                i += 1;
             }
         }
-        out.extend_from_slice(chunk.invalid());
     }
     out
 }
