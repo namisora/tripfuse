@@ -235,16 +235,25 @@ class Php:
         req = [rec(1, struct.pack(">HB5x", 1, 0)), rec(4, params), rec(4, b"")] + [rec(5, body[i:i + 65535]) for i in range(0, len(body), 65535)] + [rec(5, b"")]
         with socket.socket(socket.AF_UNIX) as s:
             s.connect(self.path)
-            s.sendall(b"".join(req))
             got = b""
-            while chunk := s.recv(1 << 16):
-                got += chunk
-        out, i = b"", 0
+            try:
+                s.sendall(b"".join(req))
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            try:
+                while chunk := s.recv(1 << 16):
+                    got += chunk
+            except ConnectionResetError:
+                pass  # PHP 8.3 does not read the rest of some broken bodies.
+        out, i, ended = b"", 0, False
         while i + 8 <= len(got):
             _, t, _, n, pad, _ = struct.unpack(">BBHHBB", got[i:i + 8])
             if t == 6:
                 out += got[i + 8:i + 8 + n]
+            ended |= t == 3
             i += 8 + n + pad
+        if not ended:
+            raise Ended(f"php-cgi gave no whole answer, code {self.p.poll()}")
         seen = json.loads(out.partition(b"\r\n\r\n")[2])
         return {"php": seen}
 
