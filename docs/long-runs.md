@@ -16,7 +16,7 @@ Each target ran for 26 h 15 min in total, five times 5 h 15 min on one runner wi
 | `rules` | SecLang parser, then a request against the rules | 13.5 million | 0 | **14** |
 | `request` | Whole requests against all of CRS | 2.8 million | 0 | 0 |
 
-**The 14 slow inputs** are rule files that the fuzzer made up, not requests. Rule files come from the operator, not from a client. The cause is not known: the workflow went on after a slow input, reported success and did not keep it. It now stops and keeps the input. `rules` has to run again.
+**The 14 slow inputs** are rule files that the fuzzer made up, each with a request to try them on. A client cannot send rules; they come from the operator. Which part is slow is not known: the workflow went on after a slow input, reported success and did not keep it. It now stops and keeps the input. `rules` has to run again.
 
 `request` is by far the slowest, between 3 and 13 inputs per second and process, so it is also the least explored. In the later runs a good part of its time went into reading the kept inputs again. Those are included in the numbers above.
 
