@@ -111,7 +111,7 @@ nginx 1.30.9, OWASP CRS 4.32.0, tripfuse 0.2.0, ModSecurity 3.0.16 with PCRE2, Y
 | tripfuse 0.2.0 | 5,478 |
 | ModSecurity 3.0.16 | 5,470 |
 
-For ModSecurity, 4 of the 8 failures need a Unicode mapping file that this setup does not load; the other 4 concern multipart headers and were not investigated.
+At that time the runner left out 38 of the 5,516 tests, those in files that end in `.yml`. For ModSecurity, 4 of the 8 failures need a Unicode mapping file that this setup does not load; the other 4 concern multipart headers and were not investigated.
 
 ## Worst case
 

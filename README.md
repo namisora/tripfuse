@@ -59,7 +59,7 @@ Everything happens in the nginx worker, without another process or network hop. 
 
 ## Results
 
-OWASP CRS 4.32.0, official regression tests: **5,478 of 5,478** pass with [our runner](tests/crs/run.py).
+OWASP CRS 4.32.0, official regression tests: **5,516 of 5,516** pass, both with [our runner](tests/crs/run.py) and with `go-ftw`, the program of the CRS project.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-dark.svg">
