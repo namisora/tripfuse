@@ -8,7 +8,7 @@ neither shows to the rules nor reports as an error.
 
 Run it with run.sh, which gets what is needed. The bodies depend only on --seed.
 """
-import argparse, collections, html, json, logging, multiprocessing, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import argparse, collections, html, json, logging, multiprocessing, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -184,6 +184,10 @@ class Maker:
 
 # ------------------------------------------------------------ applications
 
+class Ended(Exception):
+    """A parser is gone. The message has no part of a body."""
+
+
 class Pipe:
     """A parser in another process, see engine/examples/bodies.rs."""
 
@@ -204,7 +208,7 @@ class Pipe:
         lines = [self.p.stdout.readline() for _ in batch]
         t.join()
         if not lines[-1]:
-            raise RuntimeError(f"{self.p.args[0]} ended at body {lines.index(b'')} of the batch, code {self.p.wait()}")
+            raise Ended(f"{self.p.args[0]} ended at body {lines.index(b'')} of the batch, code {self.p.wait()}")
         return [json.loads(l) for l in lines]
 
 
@@ -444,6 +448,16 @@ def missed(fmt, app, kind, engine, seen):
 # --------------------------------------------------------------------- run
 
 def work(job):
+    try:
+        return compare(job)
+    except Exception as e:
+        # Without the message, which may contain a body. This output is public.
+        places = [f"{f.name}:{f.lineno}" for f in traceback.extract_tb(e.__traceback__)]
+        print(f"{job[0]}: {type(e).__name__} at {' > '.join(places)}", e if isinstance(e, Ended) else "", flush=True)
+        raise
+
+
+def compare(job):
     fmt, number_of_job, count, o = job
     logging.disable()
     rng = random.Random(f"{o.seed}/{fmt}/{number_of_job}")
