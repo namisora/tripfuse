@@ -502,6 +502,7 @@ impl Tx {
 
     pub fn request_header(&mut self, name: &[u8], value: &[u8]) {
         // nginx leaves a tab in front, applications do not.
+        let sent = value;
         let value = transform::trim_blank(value);
         self.put(Var::ReqHeaders, name, value);
         self.put(Var::ReqHeadersNames, name, name);
@@ -527,7 +528,12 @@ impl Tx {
             self.set(Var::ServerName, &server_name(value));
         } else if name.eq_ignore_ascii_case(b"content-type") {
             self.content_types += 1;
-            self.content_type = transform::trim_blank(value).to_vec();
+            self.content_type = value.to_vec();
+            // nginx takes off spaces, but passes on a tab at the end. PHP then
+            // has it in the boundary.
+            if sent.ends_with(b"\t") {
+                self.content_type.push(b'\t');
+            }
         }
     }
 
@@ -560,7 +566,8 @@ impl Tx {
         self.processor.or_else(|| {
             match &body::media_type(&self.content_type).to_ascii_lowercase()[..] {
                 b"application/x-www-form-urlencoded" => Some(Processor::Urlencoded),
-                b"multipart/form-data" => Some(Processor::Multipart),
+                // Some look only at the start. Anything behind it is an error then.
+                t if t.starts_with(b"multipart/form-data") => Some(Processor::Multipart),
                 // NAXSI needs no rule for this
                 b"application/json" if self.rules.cfg.naxsi => Some(Processor::Json),
                 _ => None,
@@ -605,6 +612,9 @@ impl Tx {
         let (depth, max) = (self.rules.cfg.json_depth, self.rules.cfg.max_args);
         let name: &[u8] = match proc {
             Some(Processor::Urlencoded) => {
+                if body::cut_by_node(data, self.rules.cfg.separator) {
+                    self.body_error("unescaped characters next to a bad escape");
+                }
                 for (n, (k, v)) in body::urlencoded(data, self.rules.clone().cfg.separator).enumerate() {
                     if n >= max {
                         self.body_error("too many arguments");

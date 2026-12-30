@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "@fastify/busboy": "3.2.7",
+    "busboy": "1.6.0"
+  }
+}

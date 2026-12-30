@@ -387,7 +387,9 @@ fn ghsa_jc9j_wm7g_6mf3_tab_before_the_media_type() {
         (FORM, &b"a=payload"[..]), (MULTI, b"--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\npayload\r\n--b--\r\n"), ("text/xml", b"<a>payload</a>"),
     ] {
         assert_eq!(post(rule, &format!("\t{t}"), body), [10], "{t}");
-        assert_eq!(post(rule, &format!(" \t{t}\t"), body), [10], "{t}");
+        // At the end, PHP takes the tab for a part of the boundary.
+        let expected: &[u32] = if t == MULTI { &[1, 2] } else { &[10] };
+        assert_eq!(post(rule, &format!(" \t{t}\t"), body), expected, "{t}");
     }
     let json = "SecRule ARGS:json.a \"@streq payload\" \"id:10,phase:2,pass,log\"";
     assert_eq!(post(json, "\tapplication/json", b"{\"a\":\"payload\"}"), [10]);

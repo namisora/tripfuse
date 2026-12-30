@@ -117,6 +117,7 @@ Please read [docs/limits.md](docs/limits.md) before you rely on it. The most imp
 - **Rules only find what they describe.** Inspecting requests reduces risk; it does not repair an application.
 - **It costs processor time in the nginx worker.** An ordinary request takes about a millisecond, 100 kB of hostile text can take 0.2 s.
 - **Not supported:** persistent collections (`ip.*`, `global.*`), regex look-around, Lua, ModSecurity audit logs, compressed responses from the application. Rules with persistent collections load with a warning, and that part of them does nothing.
+- **Applications rename things.** PHP makes `a_b` of `a.b`, for example. [Compared with real parsers](docs/parsers.md): what was fixed, and the differences that stay.
 - **Not tested:** HTTP/3, WebSocket messages, Windows.
 
 ## Take part

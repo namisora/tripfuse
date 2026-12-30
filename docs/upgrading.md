@@ -4,6 +4,9 @@
 
 - **Update if you use 0.3.0-alpha.1.** Requests could get past rules, and refused responses could reach the client, see [the review](reviews/2026-12-30-modsecurity-advisories.md).
 - More multipart bodies count as malformed: a blank next to `=` in a Content-Disposition, a `*` in an unquoted value, and an unquoted boundary whose beginning also occurs elsewhere in the body.
+- Also a bare LF, or no newline at all, in front of a multipart delimiter, a tab in a Content-Disposition, a blank behind an unquoted boundary, HTML entities and control characters in a file name, and media types that only begin with `multipart/form-data`.
+- A form with unescaped characters outside ASCII next to a bad escape raises an error.
+- Rules see the names of empty objects and arrays in JSON. Each counts for `SecArgumentsLimit`.
 - XML 1.1 is refused as a body that cannot be parsed.
 - Rules of phase 4 also run for responses whose body is not inspected. With OWASP CRS, a response can now be refused for its score where it was not before.
 - The service behind `error_page 403 /uri` no longer gets the body of the refused request. If the body had not been read yet, the client sees the built-in page instead.
