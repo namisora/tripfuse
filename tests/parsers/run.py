@@ -511,7 +511,7 @@ def compare(job):
         totals["crashes of PHP"] = apps[1].crashes
     for a in [engine] + apps:
         if hasattr(a, "p"):
-            a.p.kill()
+            a.p.terminate()
     return fmt, totals, differ, examples
 
 

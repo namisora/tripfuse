@@ -11,7 +11,7 @@ A rule protects only against what it gets to see. If the engine reads a body dif
 | JSON | PHP, Python, `JSON.parse`, Jackson |
 | XML | PHP (libxml2), ElementTree (expat), the DOM parser of Java |
 
-It fails if an application sees a name, value or file name that the engine neither shows to the rules nor reports as an error. The opposite is no fault. The output says how many bodies each application could read: from a third of those in JSON to nearly all forms. The engine uses [rules/recommended.conf](../rules/recommended.conf). The versions of the libraries are pinned in `tests/parsers`; PHP, Node, Java and Python are those of the machine.
+It fails if an application sees a name, value or file name that the engine neither shows to the rules nor reports as an error. The opposite is no fault. The output says how many bodies each application could read: from a third of those in JSON to nearly all forms. The engine uses [rules/recommended.conf](../rules/recommended.conf). The versions of the libraries are pinned in `tests/parsers`; Node, Java and Python are those of the machine, and so is PHP unless you add `--php tests/parsers/php-in-docker.sh`, as CI does: PHP 8.3 of Ubuntu 24.04 stops in the middle of some of these bodies.
 
 ## Found and fixed
 

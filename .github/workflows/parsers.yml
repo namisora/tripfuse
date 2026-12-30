@@ -23,10 +23,10 @@ jobs:
       SEED: ${{ inputs.seed || '1' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: sudo apt-get update -qq && sudo apt-get install -qq python3-venv nodejs npm default-jdk-headless php-cgi php-xml
+      - run: sudo apt-get update -qq && sudo apt-get install -qq python3-venv nodejs npm default-jdk-headless
       # Gets and builds everything. An error here gives nothing away.
-      - run: tests/parsers/run.sh --help > /dev/null
-      - run: tests/parsers/run.sh --count "$COUNT" --seed "$SEED" --details /tmp/found.json 2> /tmp/errors
+      - run: docker pull -q php:8.4.29-cli && tests/parsers/run.sh --help > /dev/null
+      - run: tests/parsers/run.sh --count "$COUNT" --seed "$SEED" --php tests/parsers/php-in-docker.sh --details /tmp/found.json 2> /tmp/errors
       - if: failure()
         run: cat /tmp/errors /tmp/found.json 2> /dev/null | openssl cms -encrypt -binary -stream -aes256 -outform DER -out found.cms .github/findings.pem
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
