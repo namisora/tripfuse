@@ -536,8 +536,11 @@ pub(crate) fn normalize_pattern(p: &str) -> String {
 }
 
 pub fn regex(pattern: &str) -> Result<Regex, Error> {
+    // Up to a second goes into a pattern that is then too large. With the
+    // sanitizer that hides from the fuzzer what is really slow.
+    let size = if cfg!(fuzzing) { 8 << 20 } else { 64 << 20 };
     RegexBuilder::new(&normalize_pattern(pattern)).unicode(false).dot_matches_new_line(true).multi_line(true)
-        .size_limit(64 << 20).dfa_size_limit(1 << 20)
+        .size_limit(size).dfa_size_limit(1 << 20)
         .build().map_err(|e| format!("regex not supported: {e}"))
 }
 

@@ -2,7 +2,7 @@
 
 What fuzzing and the soak test found when they ran for hours: five runs one after the other, 28 to 30 December 2026, on shared GitHub runners. The first was on `main` at `8a89780`, the others at `d3fae23`, which differs only in documents. Logs: [1](https://github.com/namisora/tripfuse/actions/runs/52226369458), [2](https://github.com/namisora/tripfuse/actions/runs/52311514758), [3](https://github.com/namisora/tripfuse/actions/runs/52429485287), [4](https://github.com/namisora/tripfuse/actions/runs/52474472439), [5](https://github.com/namisora/tripfuse/actions/runs/52532280671).
 
-**No crash, no sanitizer report, no wrong answer. One open point: in the last run, 14 inputs of the target `rules` took longer than 20 seconds.** This lowers the odds of a fault; it does not prove that there is none.
+**No crash, no sanitizer report, no wrong answer. In the last run, 14 inputs of the target `rules` took longer than 20 seconds; later runs showed why, see below.** This lowers the odds of a fault; it does not prove that there is none.
 
 ## Fuzzing
 
@@ -16,7 +16,7 @@ Each target ran for 26 h 15 min in total, five times 5 h 15 min on one runner wi
 | `rules` | SecLang parser, then a request against the rules | 13.5 million | 0 | **14** |
 | `request` | Whole requests against all of CRS | 2.8 million | 0 | 0 |
 
-**The 14 slow inputs** are rule files that the fuzzer made up, each with a request to try them on. A client cannot send rules; they come from the operator. Which part is slow is not known: the workflow went on after a slow input, reported success and did not keep it. It now stops and keeps the input. `rules` has to run again.
+**The 14 slow inputs** are rule files that the fuzzer made up, each with a request to try them on. A client cannot send rules; they come from the operator. The workflow did not keep them, but two later runs, on 30 and 31 December, stopped at inputs of the same kind and kept them. Each is a regular expression with nested repetitions that would need more than 64 MB. The engine refuses it as intended, after 0.6 to 2.2 seconds; with the sanitizer, twice per input and four processes on the runner, that is more than 20 seconds. In fuzz builds the limit is now 8 MB, where the refusal takes 0.07 seconds and all of CRS still loads. `rules` has to run for 24 hours again.
 
 `request` is by far the slowest, between 3 and 13 inputs per second and process, so it is also the least explored. In the later runs a good part of its time went into reading the kept inputs again. Those are included in the numbers above.
 
