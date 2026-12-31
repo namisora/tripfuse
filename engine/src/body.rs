@@ -6,6 +6,18 @@ use crate::transform::{find, trim, trim_blank, url_decode};
 
 pub type Pair = (Vec<u8>, Vec<u8>);
 
+/// Node decodes a text with a bad escape once more, and cuts every character to
+/// its lowest byte: U+2027 becomes a quote. Browsers escape all of them.
+pub fn cut_by_node(form: &[u8], separator: u8) -> bool {
+    !form.is_ascii() && form.split(|b| *b == separator).any(|s| {
+        !s.is_ascii() && s.contains(&b'%') && {
+            let hex = |b: Option<&u8>| b.is_some_and(u8::is_ascii_hexdigit);
+            s.iter().enumerate().any(|(i, b)| *b == b'%' && !(hex(s.get(i + 1)) && hex(s.get(i + 2))))
+                || std::str::from_utf8(&percent_decode(s)).is_err()
+        }
+    })
+}
+
 pub fn urlencoded(s: &[u8], separator: u8) -> impl Iterator<Item = Pair> + '_ {
     s.split(move |b| *b == separator).filter(|p| !p.is_empty()).map(|p| {
         let i = p.iter().position(|b| *b == b'=').unwrap_or(p.len());
@@ -32,7 +44,7 @@ struct Params {
     doubtful: bool,
     /// The same, without the last parameter.
     doubtful_before_last: bool,
-    /// An unquoted value has characters that belong in quotes.
+    /// A blank next to `=`, or an unquoted value with characters that belong in quotes.
     loose: bool,
 }
 
@@ -66,8 +78,11 @@ fn params(s: &[u8]) -> Option<Params> {
         if name.is_empty() || s.get(i) != Some(&b'=') {
             return None; // `; ;` or a parameter without a value
         }
+        // Not allowed by the grammar. PHP and others skip a blank, Werkzeug drops
+        // the parameter.
+        out.loose |= matches!(s[i - 1], b' ' | b'\t');
         i += 1;
-        // Not allowed by the grammar, but PHP and others skip it.
+        out.loose |= matches!(s.get(i), Some(b' ' | b'\t'));
         blank(&mut i);
         let extended = name.ends_with(b"*");
         out.doubtful_before_last = out.doubtful;
@@ -109,7 +124,8 @@ fn params(s: &[u8]) -> Option<Params> {
             }
             // PHP takes ' for a quote as well, and it then hides semicolons.
             out.doubtful |= v.is_empty() || (v.contains(&b'\'') && !extended);
-            out.loose |= !v.iter().all(|b| is_token(*b));
+            // Python's email package ends the value at a star.
+            out.loose |= !v.iter().all(|b| is_token(*b) && *b != b'*');
             v.to_vec()
         };
         out.doubtful |= name.contains(&b'*') || has_encoded_word(&value);
@@ -172,14 +188,15 @@ pub fn boundary(content_type: &[u8]) -> Result<Vec<u8>, &'static str> {
         return Err("multipart: bad character in boundary");
     }
     // PHP takes the first `boundary` anywhere in the header. Blanks around `=`,
-    // and commas or blanks outside quotes, end the value for some parsers.
+    // and commas or blanks outside quotes, end the value for some parsers. For
+    // PHP a blank behind the value belongs to it.
     let at = find(&content_type.to_ascii_lowercase(), b"boundary").unwrap_or(0);
     let in_quotes = content_type[..at].iter().filter(|b| **b == b'"').count() % 2 == 1;
     if in_quotes || !trim_blank(&content_type[..at]).ends_with(b";") {
         return Err("multipart: ambiguous boundary");
     }
     let rest = &content_type[at + 8..];
-    let plain = rest.strip_prefix(b"=").and_then(|r| r.strip_prefix(&b[..])).is_some_and(|r| matches!(r.first(), None | Some(b';' | b' ' | b'\t')))
+    let plain = rest.strip_prefix(b"=").and_then(|r| r.strip_prefix(&b[..])).is_some_and(|r| matches!(r.first(), None | Some(b';')))
         && !b.contains(&b',') && !b.contains(&b' ');
     if !plain && !rest.strip_prefix(b"=\"").and_then(|r| r.strip_prefix(&b[..])).is_some_and(|r| r.starts_with(b"\"")) {
         return Err("multipart: ambiguous boundary");
@@ -217,19 +234,29 @@ pub fn charset(content_type: &[u8]) -> Result<Option<Vec<u8>>, &'static str> {
 pub fn multipart(body: &[u8], content_type: &[u8], max_parts: usize) -> Result<Multipart, &'static str> {
     let b = boundary(content_type)?;
     let delim = [b"--", &b[..]].concat();
+    // Outside quotes, some parsers end the boundary at the first separator.
+    let quoted = find(&content_type.to_ascii_lowercase(), b"boundary=\"").is_some();
+    let short = b.iter().position(|c| !is_token(*c)).filter(|_| !quoted);
+    if short == Some(0) {
+        return Err("multipart: ambiguous boundary");
+    }
     let mut m = Multipart::default();
     let mut lines = Lines { s: body, i: 0 };
     let mut part: Option<Part> = None;
     let mut closed = false;
     let mut started = false;
     let mut delimiters = 0;
+    let mut names = 0;
     while let Some((line, nl)) = lines.next() {
         if let Some(last) = line.strip_prefix(&delim[..]).and_then(delimiter_end) {
             delimiters += 1;
             // Some applications accept a bare LF here, others read on.
             m.strict_error |= nl == 1;
             if let Some(Part { name, file, mut data, size, newline }) = part.take() {
-                // The last newline belongs to the delimiter.
+                // The last newline belongs to the delimiter. After a bare LF some
+                // applications read on, and take part headers for the value.
+                // PHP does so if there is no newline at all, after the part headers.
+                m.strict_error |= newline != 2;
                 let size = size - newline;
                 data.truncate(size);
                 match file {
@@ -304,16 +331,20 @@ pub fn multipart(body: &[u8], content_type: &[u8], max_parts: usize) -> Result<M
                     let value = trim_blank(&h[c + 1..]);
                     let kind = value.split(|b| *b == b';').next().unwrap_or(b"");
                     m.strict_error |= !trim_blank(kind).eq_ignore_ascii_case(b"form-data");
-                    let mut names = 0;
+                    let mut given = 0;
                     let p = disposition(value).ok_or("multipart: bad Content-Disposition")?;
-                    m.strict_error |= p.doubtful || p.loose;
+                    // The Python package multipart finds nothing behind a tab.
+                    m.strict_error |= p.doubtful || p.loose || value.contains(&b'\t');
                     for (k, v) in p.list {
                         match k.as_slice() {
                             b"name" => {
-                                names += 1;
+                                given += 1;
                                 name = v;
                             }
-                            b"filename" if file.is_none() => file = Some(v),
+                            b"filename" if file.is_none() => {
+                                m.strict_error |= changed_by_django(&v);
+                                file = Some(v);
+                            }
                             b"filename*" => {
                                 m.strict_error = true;
                                 file.get_or_insert(v);
@@ -322,13 +353,18 @@ pub fn multipart(body: &[u8], content_type: &[u8], max_parts: usize) -> Result<M
                             _ => {}
                         }
                     }
-                    if names > 1 {
+                    if given > 1 {
                         return Err("multipart: repeated name");
                     }
                 }
             }
             if !seen {
                 m.strict_error = true;
+            }
+            // Each line repeats the name, so a short body could take a lot of memory.
+            names += name.len() * raw.len();
+            if names > FREE_NAME_BYTES + 4 * body.len() {
+                return Err("multipart: names are too long");
             }
             m.part_headers.extend(raw.into_iter().map(|h| (name.clone(), h)));
             part = Some(Part { name, file, data: Vec::new(), size: 0, newline: 0 });
@@ -350,7 +386,7 @@ pub fn multipart(body: &[u8], content_type: &[u8], max_parts: usize) -> Result<M
     }
     // Django splits wherever the delimiter appears, others after a bare CR or
     // with text behind it. So it may appear only where this parser used it.
-    if occurrences(body, &delim) != delimiters {
+    if occurrences(body, &delim) != delimiters || short.is_some_and(|n| occurrences(body, &delim[..n + 2]) != delimiters) {
         m.unmatched_boundary = true;
         m.strict_error = true;
     }
@@ -361,6 +397,16 @@ pub fn multipart(body: &[u8], content_type: &[u8], max_parts: usize) -> Result<M
         return Err("multipart: final boundary missing");
     }
     Ok(m)
+}
+
+/// Django decodes `&#112;` and `&amp;` in a file name and drops characters that
+/// cannot be printed, so `a.ph&#112;` becomes `a.php`.
+fn changed_by_django(file: &[u8]) -> bool {
+    file.iter().any(u8::is_ascii_control) || file.split(|b| *b == b'&').skip(1).any(|s| {
+        // Python knows these without a semicolon as well.
+        let l = s.to_ascii_lowercase();
+        [&b"#"[..], b"amp", b"lt", b"gt", b"quot"].iter().any(|n| l.starts_with(n)) || s.iter().position(|b| !b.is_ascii_alphanumeric()).is_some_and(|n| n > 0 && s[n] == b';')
+    })
 }
 
 /// What follows the boundary on a delimiter line: Some(true) after the last
@@ -457,6 +503,10 @@ impl Json<'_> {
         self.out.push((path.to_vec(), v));
         Ok(())
     }
+    /// `{"name":{}}` has no value, but a name that the application gets.
+    fn empty(&mut self, path: &[u8], depth: usize) -> Result<(), &'static str> {
+        if depth == 0 { Ok(()) } else { self.push(path, vec![]) }
+    }
     fn value(&mut self, path: &mut Vec<u8>, depth: usize) -> Result<(), &'static str> {
         if depth > self.max_depth {
             return Err("json: nested too deeply");
@@ -468,7 +518,7 @@ impl Json<'_> {
                 self.ws();
                 if self.s.get(self.i) == Some(&b'}') {
                     self.i += 1;
-                    return Ok(());
+                    return self.empty(path, depth);
                 }
                 loop {
                     self.ws();
@@ -497,7 +547,7 @@ impl Json<'_> {
                 self.ws();
                 if self.s.get(self.i) == Some(&b']') {
                     self.i += 1;
-                    return Ok(());
+                    return self.empty(path, depth);
                 }
                 // The array's own name, so rules anchored at the end of a name see it.
                 self.push(path, vec![])?;
@@ -701,19 +751,22 @@ pub fn xml(s: &[u8], max_depth: usize, max_items: usize) -> Result<(Vec<u8>, Vec
     Ok((text, attrs))
 }
 
-/// Refuses `<?xml encoding="utf-7"?>` and the like.
+/// Refuses `<?xml encoding="utf-7"?>` and the like. Also version 1.1, in which
+/// more characters end a line than the rules know.
 fn xml_encoding(s: &[u8]) -> Result<(), &'static str> {
     let lower = s.to_ascii_lowercase();
     if !lower.starts_with(b"xml") || !lower.get(3).is_some_and(u8::is_ascii_whitespace) {
         return Ok(()); // another processing instruction
     }
-    let Some(i) = find(&lower, b"encoding") else { return Ok(()) };
-    let v = trim(&lower[i + 8..], true, true).strip_prefix(b"=").map(|v| trim(v, true, true));
-    let name = v.and_then(|v| {
+    let value = |name: &[u8]| find(&lower, name).map(|i| {
+        let v = trim(trim(&lower[i + name.len()..], true, true).strip_prefix(b"=")?, true, true);
         let q = *v.first().filter(|q| b"\"'".contains(q))?;
         v[1..].split(|b| *b == q).next()
     });
-    if name.is_some_and(ascii_based) { Ok(()) } else { Err("xml: encoding is not supported") }
+    if value(b"version") != Some(Some(b"1.0")) {
+        return Err("xml: version is not supported");
+    }
+    if value(b"encoding").is_none_or(|name| name.is_some_and(ascii_based)) { Ok(()) } else { Err("xml: encoding is not supported") }
 }
 
 fn unescape(s: &[u8], out: &mut Vec<u8>) -> Result<(), &'static str> {

@@ -59,7 +59,7 @@ Everything happens in the nginx worker, without another process or network hop. 
 
 ## Results
 
-OWASP CRS 4.32.0, official regression tests: **5,478 of 5,478** pass with [our runner](tests/crs/run.py).
+OWASP CRS 4.32.0, official regression tests: **5,516 of 5,516** pass, both with [our runner](tests/crs/run.py) and with `go-ftw`, the program of the CRS project.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-dark.svg">
@@ -117,13 +117,14 @@ Please read [docs/limits.md](docs/limits.md) before you rely on it. The most imp
 - **Rules only find what they describe.** Inspecting requests reduces risk; it does not repair an application.
 - **It costs processor time in the nginx worker.** An ordinary request takes about a millisecond, 100 kB of hostile text can take 0.2 s.
 - **Not supported:** persistent collections (`ip.*`, `global.*`), regex look-around, Lua, ModSecurity audit logs, compressed responses from the application. Rules with persistent collections load with a warning, and that part of them does nothing.
+- **Applications rename things.** PHP makes `a_b` of `a.b`, for example. [Compared with real parsers](docs/parsers.md): what was fixed, and the differences that stay.
 - **Not tested:** HTTP/3, WebSocket messages, Windows.
 
 ## Take part
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change. Good places to begin are the [issues for a first contribution](https://github.com/namisora/tripfuse/contribute), the [plan for 0.3](docs/plans/0.3.md) and the [roadmap](docs/roadmap.md).
 
-**Most wanted: a review of the [C module](nginx/ngx_http_tripfuse_module.c) by someone who knows nginx modules.** The author's notes say [where to look first](docs/reviews/2026-12-23-engine-author-notes.md#where-a-reviewer-should-look-first). Cases where the engine and your framework read a body differently are just as welcome.
+**Most wanted: a review of the [C module](nginx/ngx_http_tripfuse_module.c) by someone who knows nginx modules.** [This page](docs/reviews/request-c-module.md) says where to look first. Cases where the engine and your framework read a body differently are just as welcome.
 
 Security problems: please report them [privately](SECURITY.md). Related projects, with strengths, weaknesses and our gaps: [docs/prior-art.md](docs/prior-art.md).
 

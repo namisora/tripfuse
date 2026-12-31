@@ -187,6 +187,7 @@ typedef struct {
     ngx_str_t     decoy_key;     /* name of the planted value that the sender chose to use */
     unsigned      blocked:1;
     unsigned      answered:1;    /* with a decoy file */
+    unsigned      ended:1;       /* the last of the response was passed on */
     unsigned      lured:1;       /* perhaps sent by way of a link */
     unsigned      timed:1;       /* for the metrics */
     unsigned      pqc_log:1;
@@ -1619,6 +1620,27 @@ on_lists(ngx_http_request_t *r, loc_conf_t *conf, ngx_uint_t *trusted)
 }
 
 
+/* Leaves nothing of the body for a content handler. Not possible while some of
+ * it has yet to arrive: nginx would take the rest for the next request. */
+static ngx_int_t
+drop_body(ngx_http_request_t *r)
+{
+    ctx_t  *ctx = ngx_http_get_module_ctx(r, ngx_http_tripfuse_module);
+
+    if (r->headers_in.content_length_n <= 0 && !r->headers_in.chunked) {
+        return NGX_OK;
+    }
+    if (r->request_body == NULL || r->reading_body || !ctx->pass.body_read) {
+        return NGX_DECLINED;
+    }
+    r->request_body->bufs = NULL;
+    r->headers_in.content_length = NULL;
+    r->headers_in.content_length_n = 0;
+    r->headers_in.chunked = 0;
+    return NGX_OK;
+}
+
+
 static ngx_int_t
 inspect(ngx_http_request_t *r)
 {
@@ -1639,13 +1661,18 @@ inspect(ngx_http_request_t *r)
     ctx = find_ctx(r);
 
     if (ctx && ctx->blocked) {
-        /* This is the error page of a refused request. A named location keeps
-         * the original URI, arguments and body, so if it has a content handler
-         * such as proxy_pass, an application would get the refused request. */
+        /* This is the error page of a refused request, or its post_action. A
+         * named location keeps the original URI, arguments and body, so if it
+         * has a content handler such as proxy_pass, an application would get
+         * the refused request. Any other keeps the body. */
         clcf = ngx_http_get_module_loc_conf(r, ngx_http_core_module);
-        if (clcf->named && clcf->handler) {
+        if (clcf->handler && (clcf->named || drop_body(r) != NGX_OK)) {
             ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
                           "tripfuse: refused request not passed on to location \"%V\"", &clcf->name);
+            if (r->post_action) {
+                /* The response is already sent. */
+                return NGX_HTTP_CLOSE;
+            }
             return r->err_status ? (ngx_int_t) r->err_status : NGX_HTTP_FORBIDDEN;
         }
         return NGX_DECLINED;
@@ -1837,7 +1864,7 @@ header_filter(ngx_http_request_t *r)
 {
     ctx_t            *ctx;
     ngx_int_t         rc;
-    ngx_uint_t        i;
+    ngx_uint_t        i, unread;
     loc_conf_t       *conf;
     ngx_list_part_t  *part;
     ngx_table_elt_t  *h;
@@ -1890,17 +1917,19 @@ header_filter(ngx_http_request_t *r)
         return refuse_response(r, rc);
     }
 
-    if (r->header_only || r->method == NGX_HTTP_HEAD
-        || r->headers_out.status == NGX_HTTP_NO_CONTENT
-        || r->headers_out.status == NGX_HTTP_NOT_MODIFIED
-        || tf_tx_wants_response_body(ctx->pass.tx) != 1)
-    {
-        return next_header_filter(r);
-    }
-    if (r->headers_out.content_encoding && r->headers_out.content_encoding->value.len) {
+    unread = (r->header_only || r->method == NGX_HTTP_HEAD
+              || r->headers_out.status == NGX_HTTP_NO_CONTENT
+              || r->headers_out.status == NGX_HTTP_NOT_MODIFIED
+              || tf_tx_wants_response_body(ctx->pass.tx) != 1);
+    if (!unread && r->headers_out.content_encoding && r->headers_out.content_encoding->value.len) {
         /* A compressed body from the application cannot be read here. */
         count_unread(r, RESPONSE_COMPRESSED);
-        return next_header_filter(r);
+        unread = 1;
+    }
+    if (unread) {
+        /* Rules of phase 4 can also be about the status, headers or a score. */
+        rc = run_phase(r, conf, ctx, 4);
+        return rc == NGX_DECLINED ? next_header_filter(r) : refuse_response(r, rc);
     }
 
     /* Hold the header back until the body has been checked. */
@@ -1962,6 +1991,28 @@ hold_body(ngx_http_request_t *r, ctx_t *ctx, ngx_chain_t *in, ngx_uint_t *last)
 }
 
 
+/* When a filter replaces a response, but the client does not take the page at
+ * once, nginx goes on to send the original body behind it. So nothing may follow
+ * the end of a response. */
+static ngx_int_t
+pass_on(ngx_http_request_t *r, ctx_t *ctx, ngx_chain_t *in)
+{
+    ngx_chain_t  *cl;
+
+    if (ctx->ended && in) {
+        for (cl = in; cl; cl = cl->next) {
+            cl->buf->pos = cl->buf->last;
+            cl->buf->file_pos = cl->buf->file_last;
+        }
+        in = NULL;
+    }
+    for (cl = in; cl; cl = cl->next) {
+        ctx->ended |= cl->buf->last_buf;
+    }
+    return next_body_filter(r, in);
+}
+
+
 static ngx_int_t
 body_filter(ngx_http_request_t *r, ngx_chain_t *in)
 {
@@ -1976,8 +2027,14 @@ body_filter(ngx_http_request_t *r, ngx_chain_t *in)
     ngx_chain_t  *cl;
 
     ctx = (r == r->main) ? ngx_http_get_module_ctx(r, ngx_http_tripfuse_module) : NULL;
-    if (ctx == NULL || !ctx->pass.holding) {
+    if (ctx == NULL && r == r->main && r->filter_finalize) {
+        ctx = find_ctx(r);
+    }
+    if (ctx == NULL) {
         return next_body_filter(r, in);
+    }
+    if (!ctx->pass.holding) {
+        return pass_on(r, ctx, in);
     }
     conf = ngx_http_get_module_loc_conf(r, ngx_http_tripfuse_module);
 
@@ -2025,7 +2082,7 @@ body_filter(ngx_http_request_t *r, ngx_chain_t *in)
     }
     cl = ctx->pass.held;
     ctx->pass.held = NULL;
-    return next_body_filter(r, cl);
+    return pass_on(r, ctx, cl);
 }
 
 

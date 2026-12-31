@@ -147,7 +147,8 @@ class Log:
             text += more
             if not more:
                 time.sleep(0.0005)
-        return text.split(mark)[0]
+        # Without the line of the marker, which has an id as well.
+        return text.split(mark)[0].rpartition(b"\n")[0]
 
 
 def main():
@@ -158,6 +159,7 @@ def main():
     p.add_argument("--rule")
     p.add_argument("--json", type=Path, help="write results here")
     p.add_argument("--expected", type=Path, help="file with known failures; anything else fails the run")
+    p.add_argument("--go-ftw", type=Path, help="let this program of the CRS project send and judge")
     p.add_argument("-v", action="store_true")
     a = p.parse_args()
 
@@ -183,10 +185,29 @@ def main():
             except OSError:
                 if nginx.poll() is not None:
                     sys.exit("nginx did not start: " + (logs / "error.log").read_text()[-2000:])
-        return run(a, logs, nginx)
+        return go_ftw(a, logs) if a.go_ftw else run(a, logs, nginx)
     finally:
         nginx.terminate()
         backend.terminate()
+
+
+def go_ftw(a, logs):
+    """The same server and overrides, but nothing else of this file."""
+    overrides = yaml.safe_load((a.crs / "tests/regression/nginx-overrides.yaml").read_text())
+    for o in overrides["test_overrides"]:
+        o["test_ids"] = [t for t in o["test_ids"] if a.engine == "modsecurity" or f"{o['rule_id']}-{t}" not in MODSECURITY_ONLY]
+    overrides["test_overrides"] = [o for o in overrides["test_overrides"] if o["test_ids"]]
+    (logs / "overrides.yaml").write_text(yaml.safe_dump(overrides))
+    (logs / "ftw.yaml").write_text(yaml.safe_dump({"logfile": str(logs / "error.log"), "logmarkerheadername": "X-Ftw-Marker",
+                                                  "testoverride": {"input": {"dest_addr": "127.0.0.1", "port": PORT}}}))
+    r = subprocess.run([a.go_ftw.resolve(), "run", "--config", logs / "ftw.yaml", "--overrides", logs / "overrides.yaml", "--dir", a.crs / "tests/regression/tests",
+                        "--output", "json"] + (["--include", f"^{a.rule}-"] if a.rule else []), stdout=subprocess.PIPE, text=True)
+    out = json.loads(r.stdout[r.stdout.index("{"):])
+    count = {k: len(out.get(k) or []) for k in ("success", "failed", "skipped", "ignored", "forced-pass", "forced-fail")}
+    print("go-ftw:", ", ".join(f"{n} {k}" for k, n in count.items()))
+    print("failed:", out.get("failed") or [])
+    known = {l.split()[0] for l in a.expected.read_text().splitlines() if l and l[0] != "#"} if a.expected else set()
+    return 1 if set(out.get("failed") or []) - known or not count["success"] else 0
 
 
 def run(a, logs, nginx):
@@ -198,7 +219,7 @@ def run(a, logs, nginx):
                 overrides[name] = o.get("output")
     log, results = Log(logs / "error.log"), {}
     log.take()
-    for path in sorted((a.crs / "tests/regression/tests").rglob("*.yaml")):
+    for path in sorted((a.crs / "tests/regression/tests").rglob("*.y*ml")):
         for doc in yaml.safe_load_all(path.read_text()):
             if not doc or (a.rule and str(doc["rule_id"]) != a.rule):
                 continue

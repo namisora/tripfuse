@@ -32,7 +32,7 @@ Three kinds of run, each five times for 5 h 15 min, with nginx started anew ever
 
 With reloads the memory grows during the first hour and then stays between 41 and 51 MB per worker. AddressSanitizer needs much more memory by design; that run looks for memory errors, not for consumption. Leak detection was off in it.
 
-Five runs of 5 h 15 min are not one of 12 hours, which the [plan for 0.3](plans/0.3.md) asks for: what only shows after 6 hours would not be seen here.
+Five runs of 5 h 15 min are not one of 12 hours, which the [plan for 0.3](plans/0.3.md) first asked for: what only shows after 6 hours would not be seen here. This was accepted, as there is no machine for a longer run.
 
 Not covered: TLS, HTTP/2, large uploads, and more than about 200 requests per second.
 

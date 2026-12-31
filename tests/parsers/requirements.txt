@@ -1,0 +1,4 @@
+Django==6.1.4
+Werkzeug==3.1.9
+multipart==2.0.2
+python-multipart==0.0.37

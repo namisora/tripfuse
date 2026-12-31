@@ -58,6 +58,10 @@ struct Matched {
     value: Bytes,
 }
 
+/// For the texts that `setvar` puts together during one request. More than that
+/// counts like running out of time.
+const MAX_BUILT: usize = 16 << 20;
+
 pub struct Tx {
     rules: Rc<RuleSet>,
     vars: Vec<Vec<u32>>,
@@ -105,6 +109,8 @@ pub struct Tx {
     decoys: Option<Rc<Decoys>>,
     pub used: Used,
     budget: Budget,
+    /// Bytes of text made for variables so far, up to MAX_BUILT.
+    built: usize,
     /// Nothing of the request is still to come.
     complete: bool,
     /// Time spent per rule, for examples/profile.rs.
@@ -301,7 +307,7 @@ impl Tx {
             hits: vec![], verdict: None, would: None, allow_all: false, allow_request: false,
             removed: Default::default(), excluded: vec![], processor: None, force_body: false,
             body_access: c.body_access, resp_access: c.resp_access, remote: None, content_type: vec![], content_types: 0, body_failed: false,
-            resp_type: vec![], decoys: None, used: Used::default(), budget: Budget::default(), complete: false, #[cfg(feature = "trace")] trace: Default::default(), rules,
+            resp_type: vec![], decoys: None, used: Used::default(), budget: Budget::default(), built: 0, complete: false, #[cfg(feature = "trace")] trace: Default::default(), rules,
         }
     }
 
@@ -495,6 +501,9 @@ impl Tx {
     }
 
     pub fn request_header(&mut self, name: &[u8], value: &[u8]) {
+        // nginx leaves a tab in front, applications do not.
+        let sent = value;
+        let value = transform::trim_blank(value);
         self.put(Var::ReqHeaders, name, value);
         self.put(Var::ReqHeadersNames, name, name);
         if let Some(d) = &self.decoys {
@@ -519,7 +528,12 @@ impl Tx {
             self.set(Var::ServerName, &server_name(value));
         } else if name.eq_ignore_ascii_case(b"content-type") {
             self.content_types += 1;
-            self.content_type = transform::trim_blank(value).to_vec();
+            self.content_type = value.to_vec();
+            // nginx takes off spaces, but passes on a tab at the end. PHP then
+            // has it in the boundary.
+            if sent.ends_with(b"\t") {
+                self.content_type.push(b'\t');
+            }
         }
     }
 
@@ -552,7 +566,8 @@ impl Tx {
         self.processor.or_else(|| {
             match &body::media_type(&self.content_type).to_ascii_lowercase()[..] {
                 b"application/x-www-form-urlencoded" => Some(Processor::Urlencoded),
-                b"multipart/form-data" => Some(Processor::Multipart),
+                // Some look only at the start. Anything behind it is an error then.
+                t if t.starts_with(b"multipart/form-data") => Some(Processor::Multipart),
                 // NAXSI needs no rule for this
                 b"application/json" if self.rules.cfg.naxsi => Some(Processor::Json),
                 _ => None,
@@ -597,6 +612,9 @@ impl Tx {
         let (depth, max) = (self.rules.cfg.json_depth, self.rules.cfg.max_args);
         let name: &[u8] = match proc {
             Some(Processor::Urlencoded) => {
+                if body::cut_by_node(data, self.rules.cfg.separator) {
+                    self.body_error("unescaped characters next to a bad escape");
+                }
                 for (n, (k, v)) in body::urlencoded(data, self.rules.clone().cfg.separator).enumerate() {
                     if n >= max {
                         self.body_error("too many arguments");
@@ -876,8 +894,16 @@ impl Tx {
     }
 
     pub fn expand(&self, m: &Macro) -> Vec<u8> {
+        self.expand_up_to(m, usize::MAX)
+    }
+
+    /// Stops after the first piece that goes over `max`.
+    fn expand_up_to(&self, m: &Macro, max: usize) -> Vec<u8> {
         let mut out = Vec::new();
         for p in &m.0 {
+            if out.len() > max {
+                break;
+            }
             match p {
                 Piece::Text(t) => out.extend_from_slice(t),
                 Piece::Tx(name) => out.extend_from_slice(self.tx_value(name).map_or(b"", |v| v)),
@@ -901,19 +927,37 @@ impl Tx {
 
     /// The same as a value to keep. Mostly a fixed text or another variable, and
     /// then nothing is copied.
-    fn expand_value(&self, m: &Macro) -> Bytes {
+    fn expand_value(&mut self, m: &Macro) -> Bytes {
         match &m.0[..] {
             [Piece::Text(t)] => t.clone(),
             [Piece::Tx(name)] => self.tx_value(name).cloned().unwrap_or_default(),
-            _ => self.expand(m).into(),
+            _ => self.build(m).into(),
         }
+    }
+
+    /// A text made for a variable. `setvar:tx.a=%{tx.a}%{tx.a}` doubles it with
+    /// every match, and the client decides how many there are.
+    fn build(&mut self, m: &Macro) -> Vec<u8> {
+        let v = self.expand_up_to(m, MAX_BUILT - self.built);
+        self.budget.take(v.len());
+        if v.len() > MAX_BUILT - self.built {
+            self.budget.over = true;
+            return Vec::new();
+        }
+        self.built += v.len();
+        v
     }
 
     fn set_var(&mut self, key: &Key, val: Option<Bytes>) {
         match key {
             Key::Fixed(name) if (name.slot as usize) < self.tx.len() => self.tx[name.slot as usize] = val,
             Key::Fixed(name) => self.store(&name.text, val),
-            Key::Made(m) => self.store(&self.expand(m).to_ascii_lowercase(), val),
+            Key::Made(m) => {
+                let name = self.build(m).to_ascii_lowercase();
+                if !self.budget.over {
+                    self.store(&name, val);
+                }
+            }
         }
     }
 
@@ -994,6 +1038,9 @@ impl Tx {
 
     fn run_setvars(&mut self, link: &Link, times: i64) {
         for s in &link.setvars {
+            if self.budget.over {
+                return;
+            }
             match s {
                 SetVar::Unset(k) => self.set_var(k, None),
                 SetVar::Set(k, v) => {
