@@ -935,7 +935,7 @@ impl Parser {
                         ("deny", _) => d.disruptive = Disruptive::Deny,
                         ("drop", _) => d.disruptive = Disruptive::Drop,
                         ("pass", _) => d.disruptive = Disruptive::None,
-                        ("status", Some(v)) => d.status = v.parse().map_err(|_| "bad status")?,
+                        ("status", Some(v)) => d.status = v.parse().ok().filter(|s| (300..600).contains(s)).ok_or("bad status")?,
                         ("log", _) => d.log = true,
                         ("nolog", _) => d.log = false,
                         ("auditlog" | "noauditlog", _) => {}
