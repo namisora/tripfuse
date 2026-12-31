@@ -419,7 +419,7 @@ FILES = {
 def same(kind, app, sent, seen):
     sent, seen = ascii(sent), ascii(seen)
     # Without blanks around it, and without the folders.
-    return seen in (sent, sent.strip()) or not seen or kind.get(app, lambda a, b: False)(sent, seen) \
+    return seen in (sent, sent.strip()) or not seen.strip() or kind.get(app, lambda a, b: False)(sent, seen) \
         or kind is FILES and seen == re.split(r"[/\\]", sent)[-1].strip()
 
 
