@@ -2,6 +2,17 @@
 
 What an operator has to check before a new version is in [docs/upgrading.md](docs/upgrading.md).
 
+## 0.3.0-alpha.3
+
+**Update if you use an earlier version and `error_page` leads to a named location:** a refused request could still get the file it asked for, or reach the application. Still for testing only, with `tripfuse detect;`.
+
+- **Security:** `error_page 403 @name` without a content handler such as `proxy_pass`, for example with `root` or `try_files $uri`, served the refused URI. For `/`, the request could reach the application by way of the index file.
+- **Security:** after `rewrite ^ /denied last;` in a named location, the service behind `/denied` got the arguments of the refused request.
+- Eight groups of faults in the C module, found by [a review](https://github.com/namisora/tripfuse/blob/v0.3.0-alpha.3/docs/reviews/2026-12-31-c-module-review.md): among them an `[alert]` in the log after a refused response, `client_body_in_file_only` without effect, and refusals for the size of a response without a reason in the log.
+- `tripfuse_decoy_file` in a server adds to those in `http` instead of replacing all of them.
+- `SecDefaultAction` with a status outside 300 to 599 is an error, as in `SecRule`.
+- What to check before the update: [docs/upgrading.md](https://github.com/namisora/tripfuse/blob/v0.3.0-alpha.3/docs/upgrading.md).
+
 ## 0.3.0-alpha.2
 
 **Update if you use 0.3.0-alpha.1:** requests could get past the rules, and refused responses could reach the client. Still for testing only, with `tripfuse detect;`. The fixes have not been reviewed by a second person yet.
