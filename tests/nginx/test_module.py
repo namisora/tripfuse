@@ -1701,5 +1701,286 @@ class Operations(Base):
         self.assertEqual(set(codes), {("403", "200")})
 
 
+class CModuleReview(Base):
+    """Regression tests for issues found during the C module review."""
+
+    LOCAL = "tripfuse on; tripfuse_rules_file rules.conf;"
+
+    def test_named_error_page_without_handler_does_not_serve_refused_uri(self):
+        (self.dir / "html").mkdir(exist_ok=True)
+        (self.dir / "html/secret.txt").write_text("TOPSECRET")
+        rules = BASE + 'SecRule REQUEST_URI "@contains secret" "id:101,phase:1,deny,status:403"\n'
+        for body in ("root html;", "root html; try_files $uri =403;"):
+            with self.subTest(body):
+                self.start(rules=rules, location=self.LOCAL,
+                           server=f"error_page 403 @static; location @static {{ {body} }}")
+                self.assertEqual(self.curl("/secret.txt"), "403")
+                self.assertNotIn(b"TOPSECRET", self.body())
+                self.stop()
+
+    def test_drop_body_after_redirect_switches_rules(self):
+        (self.dir / "second.conf").write_text('SecRuleEngine On\nSecRule REQUEST_URI "@contains /ok" "id:102,phase:1,deny,status:403"\n')
+        proxy = f"proxy_pass http://127.0.0.1:{self.backend.server_port};"
+        self.start(
+            location=self.LOCAL + "try_files /nope /b$uri;",
+            server=f"error_page 403 /denied; location = /denied {{ {proxy} }} "
+                   f"location /b {{ tripfuse on; tripfuse_rules_file second.conf; {proxy} }}",
+        )
+        Backend.seen.clear()
+        self.assertEqual(self.curl("/ok", "-d", "a=hello"), "403")
+        self.assertEqual(Backend.seen, [("/denied", b"")])
+
+    def test_drop_body_clears_headers_and_temp_file_and_keepalive(self):
+        seen_headers = []
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        stop = threading.Event()
+
+        def serve():
+            server.settimeout(0.2)
+            while not stop.is_set():
+                try:
+                    c, _ = server.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    break
+                with c:
+                    data = c.recv(65536)
+                    head, _, body = data.partition(b"\r\n\r\n")
+                    seen_headers.append((head.decode("latin1"), body))
+                    c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\ndenied")
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        self.addCleanup(stop.set)
+        proxy = f"proxy_pass http://127.0.0.1:{server.getsockname()[1]};"
+        self.start(
+            http="client_body_buffer_size 1k; log_format h '$content_length';",
+            location=self.LOCAL,
+            server=f"error_page 403 /denied; location = /denied {{ access_log {self.dir}/h.log h; proxy_request_buffering off; {proxy} }}",
+        )
+        # Body larger than client_body_buffer_size -> stored in temp file; followed by keep-alive request.
+        big = b"a=attack&pad=" + b"x" * 4096
+        req1 = f"POST /one HTTP/1.1\r\nHost: x\r\nContent-Length: {len(big)}\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: keep-alive\r\n\r\n".encode() + big
+        req2 = b"GET /two HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        with socket.create_connection(("127.0.0.1", self.port), 5) as s:
+            s.sendall(req1)
+            resp1 = s.recv(4096)
+            self.assertIn(b"403", resp1[:20])
+            self.assertIn(b"denied", resp1)
+            s.sendall(req2)
+            resp2 = b""
+            while part := s.recv(4096):
+                resp2 += part
+        self.assertIn(b"200 OK", resp2[:20])
+        self.assertEqual(len(seen_headers), 1)
+        head, body = seen_headers[0]
+        self.assertEqual(body, b"")
+        self.assertNotIn("content-length:", head.lower())
+        self.assertNotIn("transfer-encoding:", head.lower())
+        # Chunked body dropped cleanly too.
+        self.assertEqual(self.curl("/chunked", "-H", "Transfer-Encoding: chunked", "-d", "a=attack"), "403")
+        self.assertEqual(len(seen_headers), 2)
+        self.assertEqual(seen_headers[1][1], b"")
+        self.assertNotIn("transfer-encoding:", seen_headers[1][0].lower())
+        self.assertNotIn("content-length:", seen_headers[1][0].lower())
+        for line in self.log("h.log").splitlines():
+            self.assertEqual(line, "-")
+
+    def test_phase3_refusal_stalled_upstream_no_empty_output_chain_alert(self):
+        upstream = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(upstream.close)
+        send_more = threading.Event()
+        sent_second = threading.Event()
+
+        def serve():
+            c, _ = upstream.accept()
+            with c:
+                c.recv(65536)
+                # Send headers + enough body to flush pipe, then wait before sending more.
+                c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+                          b"2000\r\n" + b"F" * 0x2000 + b"\r\n")
+                send_more.wait(5)
+                try:
+                    c.sendall(b"2000\r\n" + b"S" * 0x2000 + b"\r\n0\r\n\r\n")
+                except OSError:
+                    pass
+                sent_second.set()
+
+        threading.Thread(target=serve, daemon=True).start()
+        rules = BASE + 'SecRule RESPONSE_HEADERS:Content-Type "@contains octet-stream" "id:103,phase:3,deny,status:403"\n'
+        self.start(
+            rules=rules,
+            server=f"location /up {{ {self.LOCAL} limit_rate 200; proxy_buffer_size 4k; proxy_buffers 4 4k; proxy_http_version 1.1; proxy_pass http://127.0.0.1:{upstream.getsockname()[1]}; }}",
+        )
+        with socket.create_connection(("127.0.0.1", self.port), 5) as s:
+            s.settimeout(5)
+            s.sendall(b"GET /up HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            out = b""
+            # Read until the 403 error page has finished arriving (limit_rate forces NGX_AGAIN first).
+            while b"</html>" not in out:
+                part = s.recv(4096)
+                if not part:
+                    break
+                out += part
+            # Wait for limit_rate delay to expire so c->write->delayed is 0 and r->out is empty.
+            time.sleep(1.2)
+            send_more.set()
+            sent_second.wait(5)
+            time.sleep(0.2)
+            while True:
+                try:
+                    s.settimeout(0.3)
+                    part = s.recv(4096)
+                    if not part:
+                        break
+                    out += part
+                except TimeoutError:
+                    break
+        self.assertIn(b"403 Forbidden", out)
+        self.assertNotIn(b"FFFF", out)
+        self.assertNotIn(b"SSSS", out)
+
+    def test_response_over_limit_records_size_reason_and_metric(self):
+        upstream = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(upstream.close)
+
+        def serve():
+            c, _ = upstream.accept()
+            with c:
+                c.recv(65536)
+                chunk = b"z" * 4096
+                c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nTransfer-Encoding: chunked\r\n\r\n"
+                          + f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n0\r\n\r\n")
+
+        threading.Thread(target=serve, daemon=True).start()
+        rules = (BASE + "SecResponseBodyAccess On\nSecResponseBodyLimit 1000\n"
+                 "SecResponseBodyLimitAction Reject\nSecResponseBodyMimeType text/html\n")
+        self.start(
+            rules=rules,
+            http="log_format ev escape=none '$tripfuse_event';",
+            location=self.LOCAL,
+            server=f"access_log {self.dir}/ev.log ev; location = /metrics {{ tripfuse off; tripfuse_metrics; }} "
+                   f"location /chunked {{ {self.LOCAL} proxy_http_version 1.1; proxy_pass http://127.0.0.1:{upstream.getsockname()[1]}; }}",
+        )
+        self.assertEqual(self.curl("/big"), "500")
+        self.assertEqual(self.curl("/chunked"), "500")
+        events = [json.loads(l) for l in self.log("ev.log").splitlines() if l.strip()]
+        self.assertEqual([(e["action"], e.get("reason")) for e in events], [("blocked", "size"), ("blocked", "size")])
+        self.assertEqual(self.curl("/metrics"), "200")
+        self.assertIn(b'tripfuse_requests_total{action="blocked",reason="size"} 2\n', self.body())
+        self.assertIn("SecResponseBodyLimit", self.log())
+
+    def test_http_and_server_decoy_files_merge(self):
+        (self.dir / "secret").write_text("0123456789abcdef0123456789abcdef\n")
+        (self.dir / "env1").write_text("KEY_ONE={{ONE:24}}\n")
+        (self.dir / "env2").write_text("KEY_TWO={{TWO:24}}\n")
+        self.start(
+            http="tripfuse_decoy_secret secret; tripfuse_decoy_file /.env env1;",
+            server="tripfuse_decoy_file /.git/config env2;",
+            location=self.LOCAL,
+        )
+        self.assertEqual(self.curl("/.env"), "200")
+        one = self.body().decode().strip().split("=")[1]
+        self.assertEqual(self.curl("/.git/config"), "200")
+        two = self.body().decode().strip().split("=")[1]
+        self.assertEqual(self.curl("/login", "-d", f"k={one}"), "403")
+        self.assertEqual(self.curl("/login", "-d", f"k={two}"), "403")
+
+    def test_decoy_file_of_the_server_replaces_the_same_path_of_http(self):
+        (self.dir / "secret").write_text("0123456789abcdef0123456789abcdef\n")
+        for name in ("outer", "inner", "other"):
+            (self.dir / name).write_text(name + "={{%s:24}}\n" % name.upper())
+        self.start(
+            http="tripfuse_decoy_secret secret; tripfuse_decoy_file /.env outer; tripfuse_decoy_file /other other;",
+            server="tripfuse_decoy_file /.env inner;",
+            location=self.LOCAL,
+        )
+        for path, name in (("/.env", b"inner="), ("/other", b"other=")):
+            self.assertEqual(self.curl(path), "200")
+            self.assertTrue(self.body().startswith(name), self.body())
+
+    def test_rewrite_in_a_named_error_page_drops_the_refused_arguments(self):
+        for rewrite, uri, want in (
+            ("/denied", "/x?a=attack", "/denied"),
+            ("/denied?code=403", "/x?a=attack", "/denied?code=403"),
+            ("/denied", "/x?b=1&a=attack&c=2", "/denied"),
+            ("/denied?code=403", "/attack-free?a=fine", None),
+        ):
+            with self.subTest(rewrite=rewrite, uri=uri):
+                self.start(server=f"error_page 403 @refused; location @refused {{ rewrite ^ {rewrite} last; }}", location=self.LOCAL)
+                Backend.seen.clear()
+                self.assertEqual(self.curl(uri), "403" if want else "200")
+                self.assertEqual(Backend.seen, [(want or uri, b"")])
+                self.stop()
+
+    def test_invalid_tracker_zone_names_rejected(self):
+        for zone in (":1m", '"bad\\"name:1m"'):
+            r = self.start(http=f"tripfuse_tracker_zone {zone};", check=False)
+            self.assertNotEqual(r.returncode, 0, zone)
+
+    def test_client_body_in_file_only_preserved(self):
+        self.start(
+            http=f"log_format bf '$request_body_file';",
+            location=self.LOCAL + f"client_body_in_file_only on; access_log {self.dir}/bf.log bf;",
+        )
+        self.assertEqual(self.curl("/ok", "-d", "a=hello"), "200")
+        body_file = self.log("bf.log").strip()
+        self.assertTrue(body_file and body_file != "-", body_file)
+        self.assertTrue(Path(body_file).exists(), f"expected {body_file} to persist")
+
+    def test_zone_size_change_on_reload(self):
+        self.start(
+            http="tripfuse_tracker_zone t:1m;",
+            location=self.LOCAL + "tripfuse_tracker zone=t paths=20 errors=20 hits=5;",
+            server="location = /metrics { tripfuse off; tripfuse_metrics; }",
+        )
+        self.assertEqual(self.curl("/ok"), "200")
+        conf = (self.dir / "nginx.conf").read_text().replace("tripfuse_tracker_zone t:1m;", "tripfuse_tracker_zone t:2m;")
+        (self.dir / "nginx.conf").write_text(conf)
+        os.kill(self.nginx.pid, signal.SIGHUP)
+        time.sleep(0.4)
+        self.assertEqual(self.curl("/ok"), "200")
+        self.assertEqual(self.curl("/metrics"), "200")
+        self.assertIn(b'tripfuse_tracker_clients{zone="t"}', self.body())
+
+    def test_client_abort_mid_body(self):
+        self.start(location=self.LOCAL)
+        with socket.create_connection(("127.0.0.1", self.port), 5) as s:
+            s.sendall(b"POST /ok HTTP/1.1\r\nHost: x\r\nContent-Length: 50000\r\n\r\na=partial")
+        time.sleep(0.2)
+        self.assertEqual(self.curl("/ok", "-d", "a=fine"), "200")
+        self.assertEqual(self.curl("/ok", "-d", "a=attack"), "403")
+
+    def test_subrequest_event_variable_uses_main_request(self):
+        self.start(
+            http="log_format ev escape=none '$tripfuse_event';",
+            location=self.LOCAL + "mirror /copy;",
+            server=f"location = /copy {{ internal; log_subrequest on; access_log {self.dir}/copy.log ev; return 204; }}",
+        )
+        self.assertEqual(self.curl("/main-path"), "200")
+        ev = json.loads(self.log("copy.log").strip())
+        self.assertEqual(ev["path"], "/main-path")
+        self.assertNotEqual(ev["status"], 204)
+
+    def test_http2_drop_body_on_error_page(self):
+        subprocess.run([OPENSSL, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                        "-keyout", self.dir / "k", "-out", self.dir / "c", "-subj", "/CN=localhost", "-days", "1"],
+                       check=True, stderr=subprocess.DEVNULL)
+        listen = f"listen TLS ssl; http2 on; ssl_certificate {self.dir}/c; ssl_certificate_key {self.dir}/k;"
+        proxy = f"proxy_pass http://127.0.0.1:{self.backend.server_port};"
+        self.start(
+            listen=listen,
+            location=self.LOCAL,
+            server=f"error_page 403 /denied; location = /denied {{ {proxy} }}",
+        )
+        u = f"https://127.0.0.1:{self.tls}"
+        Backend.seen.clear()
+        self.assertEqual(self.curl(u + "/ok", "-k", "--http2", "-d", "a=attack"), "403")
+        self.assertEqual(self.curl(u + "/ok", "-k", "--http2", "-d", "a=fine"), "200")
+        self.assertEqual(Backend.seen, [("/denied", b""), ("/ok", b"a=fine")])
+
+
 if __name__ == "__main__":
     unittest.main()

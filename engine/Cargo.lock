@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "tripfuse-engine"
-version = "0.3.0-alpha.2"
+version = "0.3.0-alpha.3"
 dependencies = [
  "aho-corasick",
  "base64",

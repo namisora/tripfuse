@@ -1,5 +1,14 @@
 # Upgrading
 
+## After 0.3.0-alpha.2
+
+- **Update if `error_page` leads to a named location.** A refused request could get the file it asked for, or reach the application, see [the review](reviews/2026-12-31-c-module-review.md).
+- A named location for error pages has to lead to another URI, such as `try_files /403.html =403;`. If it would serve the refused URI itself, the client sees the built-in page.
+- The service behind an error page no longer gets the arguments of the refused request.
+- Decoy files in `http` now also exist in servers that have their own. For the same path, the one in the server counts.
+- nginx does not start if `SecDefaultAction` has a status outside 300 to 599, or if the name of a `tripfuse_tracker_zone` is empty or contains blanks, quotes or backslashes.
+- With `SecResponseBodyLimitAction Reject`, a response whose `Content-Length` is over the limit is refused at once. The event now has the reason `size`.
+
 ## After 0.3.0-alpha.1
 
 - **Update if you use 0.3.0-alpha.1.** Requests could get past rules, and refused responses could reach the client, see [the review](reviews/2026-12-30-modsecurity-advisories.md).

@@ -13,7 +13,7 @@ Directives, variables, events, metrics, agents and decoys. How to start is in th
 | `tripfuse_time_limit TIME` | Processor time for inspecting one request, over all phases. Default `250ms`, `0` for no limit. A request that needs more is refused, and in `detect` mode reported, with the reason `time`. The same happens, whatever the limit, if `setvar` puts together more than 16 MB of text for one request. After an internal redirect, time already spent counts; the limit of the new location applies if its rules or mode differ |
 | `tripfuse_agents FILE` | Known agents: their keys, names, networks and kinds, see [below](#kinds-of-agents) |
 | `tripfuse_decoy PATH ...` | Paths nobody should open. The answer is 404 and the client is held |
-| `tripfuse_decoy_file PATH FILE` | A decoy that answers with the content of FILE and planted credentials, see [below](#decoy-files). In `http` and `server` |
+| `tripfuse_decoy_file PATH FILE` | A decoy that answers with the content of FILE and planted credentials, see [below](#decoy-files). In `http` and `server`; a server adds its own to those of `http`, and replaces the same path |
 | `tripfuse_decoy_secret FILE` | Secret from which planted credentials are made, at least 32 characters. Further lines hold earlier secrets that are still recognised |
 | `tripfuse_decoy_answer RULE FILE` | When this rule has a part in refusing a request, answer with the content of FILE instead, see [below](#decoy-files). In `http` and `server` |
 | `tripfuse_decoy_use refuse \| watch` | What happens to a request with a planted credential, see [below](#decoy-files). Default `refuse` |
