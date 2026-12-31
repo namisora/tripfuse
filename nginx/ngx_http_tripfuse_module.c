@@ -181,6 +181,7 @@ typedef struct {
     loc_conf_t   *counted;       /* the last location that has a tracker */
     ngx_str_t     redirect;      /* Location of a refusal, until it is sent */
     ngx_str_t     named_uri;     /* URI on entry to a named error/post location */
+    ngx_str_t     args;          /* where the request was last inspected */
     tf_fetch     *fetched_by;
     ngx_uint_t    fetched_n;
     int64_t       downloads;     /* of the same files, -1 if not known */
@@ -1689,6 +1690,28 @@ drop_body(ngx_http_request_t *r, ctx_t *ctx)
 }
 
 
+/* `rewrite ^ /denied last;` in a named location puts the arguments of the
+ * refused request behind those of the new URI. */
+static void
+drop_args(ngx_http_request_t *r, ctx_t *ctx)
+{
+    size_t  rest;
+
+    if (ctx->args.len == 0 || r->args.len < ctx->args.len) {
+        return;
+    }
+    rest = r->args.len - ctx->args.len;
+    if (ngx_memcmp(r->args.data + rest, ctx->args.data, ctx->args.len) != 0) {
+        return;
+    }
+    if (rest == 0) {
+        ngx_str_null(&r->args);
+    } else if (r->args.data[rest - 1] == '&') {
+        r->args.len = rest - 1;
+    }
+}
+
+
 static ngx_int_t
 inspect(ngx_http_request_t *r)
 {
@@ -1731,6 +1754,7 @@ inspect(ngx_http_request_t *r)
             ctx->named_uri = r->uri;
         } else {
             ngx_str_null(&ctx->named_uri);
+            drop_args(r, ctx);
         }
         return NGX_DECLINED;
     }
@@ -1755,6 +1779,7 @@ inspect(ngx_http_request_t *r)
     if (!ctx->pass.begun && outdated(r, conf, ctx)) {
         discard(ctx);
     }
+    ctx->args = r->args;
 
     moved = (ctx->pass.begun && !same_addr(r, ctx));
     trusted = ctx->pass.trusted;
@@ -2620,22 +2645,34 @@ merge_conf(ngx_conf_t *cf, void *parent, void *child)
     if (conf->decoy_files == NULL) {
         conf->decoy_files = prev->decoy_files;
     } else if (prev->decoy_files) {
-        ngx_keyval_t  *f;
+        ngx_uint_t     i, j, own = conf->decoy_files->nelts;
+        ngx_keyval_t  *f, *mine, *theirs = prev->decoy_files->elts;
 
-        all = ngx_array_create(cf->pool, prev->decoy_files->nelts + conf->decoy_files->nelts, sizeof(ngx_keyval_t));
+        all = ngx_array_create(cf->pool, prev->decoy_files->nelts + own, sizeof(ngx_keyval_t));
         if (all == NULL) {
             return NGX_CONF_ERROR;
         }
-        f = ngx_array_push_n(all, prev->decoy_files->nelts);
-        if (f == NULL) {
-            return NGX_CONF_ERROR;
+        mine = conf->decoy_files->elts;
+        for (i = 0; i < prev->decoy_files->nelts + own; i++) {
+            if (i >= own) {
+                /* The same path in the server replaces the one from outside. */
+                for (j = 0; j < own; j++) {
+                    if (mine[j].key.len == theirs[i - own].key.len
+                        && ngx_memcmp(mine[j].key.data, theirs[i - own].key.data, mine[j].key.len) == 0)
+                    {
+                        break;
+                    }
+                }
+                if (j < own) {
+                    continue;
+                }
+            }
+            f = ngx_array_push(all);
+            if (f == NULL) {
+                return NGX_CONF_ERROR;
+            }
+            *f = (i < own) ? mine[i] : theirs[i - own];
         }
-        ngx_memcpy(f, prev->decoy_files->elts, prev->decoy_files->nelts * sizeof(ngx_keyval_t));
-        f = ngx_array_push_n(all, conf->decoy_files->nelts);
-        if (f == NULL) {
-            return NGX_CONF_ERROR;
-        }
-        ngx_memcpy(f, conf->decoy_files->elts, conf->decoy_files->nelts * sizeof(ngx_keyval_t));
         conf->decoy_files = all;
     }
     ngx_conf_merge_str_value(conf->decoy_secret, prev->decoy_secret, "");

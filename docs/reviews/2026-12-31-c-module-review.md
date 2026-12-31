@@ -64,4 +64,14 @@ All commands ran in the `tf-build` container against nginx 1.30.9:
 
 - HTTP/3 (`ngx_http_v3_read_request_body` and QUIC streams) was not tested.
 - A multi-hour soak test with reloads after these changes has not yet been re-run.
-- `SecDefaultAction` status range validation in `engine/src/seclang.rs:938` (separate engine-side change; guarded defensively in C `enforce()`).
+
+## Second reading
+
+By Claude Opus 5.6, an AI agent, on 2026-12-31. It read the diff and ran all 137 module tests, also with AddressSanitizer on nginx 1.31.11: no failures, no reports. Error pages stay whole over HTTP/1.1 and HTTP/2 when a response is refused while it still arrives. Two faults were left, and it fixed them. Nobody else has read these two fixes.
+
+| # | Severity | What happened | Test |
+|---|---|---|---|
+| 9 | Refused arguments reach the application | After `rewrite ^ /denied last;` in a named location, the service behind `/denied` got the arguments of the refused request. Also in `v0.3.0-alpha.2` | `test_rewrite_in_a_named_error_page_drops_the_refused_arguments` |
+| 10 | nginx does not start | The merging of decoy files (finding 8) failed if `http` and `server` had the same path | `test_decoy_file_of_the_server_replaces_the_same_path_of_http` |
+
+`SecDefaultAction` (finding 8c) now checks the status in the engine too.

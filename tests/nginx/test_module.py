@@ -1888,6 +1888,33 @@ class CModuleReview(Base):
         self.assertEqual(self.curl("/login", "-d", f"k={one}"), "403")
         self.assertEqual(self.curl("/login", "-d", f"k={two}"), "403")
 
+    def test_decoy_file_of_the_server_replaces_the_same_path_of_http(self):
+        (self.dir / "secret").write_text("0123456789abcdef0123456789abcdef\n")
+        for name in ("outer", "inner", "other"):
+            (self.dir / name).write_text(name + "={{%s:24}}\n" % name.upper())
+        self.start(
+            http="tripfuse_decoy_secret secret; tripfuse_decoy_file /.env outer; tripfuse_decoy_file /other other;",
+            server="tripfuse_decoy_file /.env inner;",
+            location=self.LOCAL,
+        )
+        for path, name in (("/.env", b"inner="), ("/other", b"other=")):
+            self.assertEqual(self.curl(path), "200")
+            self.assertTrue(self.body().startswith(name), self.body())
+
+    def test_rewrite_in_a_named_error_page_drops_the_refused_arguments(self):
+        for rewrite, uri, want in (
+            ("/denied", "/x?a=attack", "/denied"),
+            ("/denied?code=403", "/x?a=attack", "/denied?code=403"),
+            ("/denied", "/x?b=1&a=attack&c=2", "/denied"),
+            ("/denied?code=403", "/attack-free?a=fine", None),
+        ):
+            with self.subTest(rewrite=rewrite, uri=uri):
+                self.start(server=f"error_page 403 @refused; location @refused {{ rewrite ^ {rewrite} last; }}", location=self.LOCAL)
+                Backend.seen.clear()
+                self.assertEqual(self.curl(uri), "403" if want else "200")
+                self.assertEqual(Backend.seen, [(want or uri, b"")])
+                self.stop()
+
     def test_invalid_tracker_zone_names_rejected(self):
         for zone in (":1m", '"bad\\"name:1m"'):
             r = self.start(http=f"tripfuse_tracker_zone {zone};", check=False)
