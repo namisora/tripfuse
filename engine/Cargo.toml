@@ -40,3 +40,6 @@ codegen-units = 1
 # Panics are caught at the C boundary, so unwinding must stay on.
 panic = "unwind"
 overflow-checks = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
